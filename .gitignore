@@ -1,0 +1,10 @@
+.env*
+
+.checkins
+node_modules
+dist
+.eslintcache
+*.tsbuildinfo
+
+# Until it's fleshed out
+AGENTS.md
