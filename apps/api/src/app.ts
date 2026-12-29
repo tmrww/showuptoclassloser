@@ -1,25 +1,47 @@
-import { Hono } from 'hono'
+import { Hono, type MiddlewareHandler } from 'hono'
 import { cors } from 'hono/cors'
-import { env } from 'hono/adapter'
+import { basicAuth } from 'hono/basic-auth'
+import { createRemoteJWKSet, jwtVerify } from 'jose'
 
 import { zValidator } from '@hono/zod-validator'
 
 import { v7 } from 'uuid'
 
-import { createClassSchema, createUploadSchema, type Class, type Upload } from '@app/shared'
+import { createClassSchema, createGroupSchema, createUploadSchema, createUserSchema, type Class, type Group, type Upload, type User } from '@app/shared'
 import { storage } from './storage.js'
+import { error } from 'node:console'
 
 console.log(createClassSchema.shape);
 
 const app = new Hono()
+// add variables for user id?
 
 app.use('*', async (c, next) => {
   return cors({
-    origin: (env(c).CORS_ORIGIN as string) ?? 'http://localhost:5173',
+    origin: (process.env.CORS_ORIGIN as string) ?? 'http://localhost:5173',
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"]
   })(c, next);
 })
+
+// auth
+const JWKS = createRemoteJWKSet(new URL(`https://${process.env.SUPABASE_PROJ_ID as string}.supabase.co/auth/v1/.well-known/jwks.json`))
+const authenticate: MiddlewareHandler = async (c, next) => {
+  const authHeader = c.req.header('Authorization')
+  if (!authHeader?.startsWith('Bearer ')) return c.json({error: "Missing authentication token"}, 401)
+  
+  const token = authHeader.slice(7)
+  try {
+    const { payload } = await jwtVerify(token, JWKS, { issuer: `https://${process.env.SUPABASE_PROJ_ID}.supabase.co/auth/v1`, audience: 'authenticated' })
+    const userId = payload.sub
+    if (!userId) return c.json({error: 'Missing user id'}, 401)
+    if (!await storage.getUserById(userId)) return c.json({error: 'User does not exist'}, 401)
+    c.set('userId', userId)
+    await next()
+  } catch (e) {
+    return c.json({ error: "Invalid or expired token" }, 401);
+  }
+}
 
 const routes = app
   .get('/', (c) => {
@@ -42,7 +64,7 @@ const routes = app
     return c.json(await storage.listUploads(), 200)
   })
   .post('/uploads', zValidator('json', createUploadSchema), async (c) => {
-    const body = c.req.valid('json');
+    const body = c.req.valid('json')
     const newUpload: Upload = {
       id: v7(),
       timestamp: new Date().toISOString(),
@@ -51,6 +73,46 @@ const routes = app
     const uploaded = await storage.createUpload(newUpload);
     if (!uploaded) return c.json({error: "Upload failed."}, 404);
     return c.json(uploaded, 201)
+  })
+  // users
+  .get('/users', async (c, next) => {
+    basicAuth({username: (process.env.ADMIN_USER as string), password: (process.env.ADMIN_PASS as string)})
+  }, async (c) => {
+    return c.json(await storage.listUsers(), 200)
+  })
+  .post('/users', zValidator('json', createUserSchema), async (c) => {
+    const body = c.req.valid('json')
+    const newUser: User = {
+      id: v7(),
+      displayName: body.displayName,
+      groups: []
+    }
+    return c.json(storage.createUser(newUser), 201)
+  })
+  .get('/users/:id', async (c) => {
+    const user = await storage.getUserById(c.req.param('id'))
+    if (!user) return c.json({error: "User not found."}, 404)
+    return c.json(user, 200)
+  })
+  // groups
+  .get('/groups', async (c, next) => {
+    basicAuth({username: (process.env.ADMIN_USER as string), password: (process.env.ADMIN_PASS as string)})
+  }, async (c) => {
+    return c.json(await storage.listGroups(), 200)
+  })
+  .post('/groups', authenticate, zValidator('json', createGroupSchema), async (c) => {
+    const body = c.req.valid('json')
+    const newGroup: Group = {
+      id: v7(),
+      members: [/* todo */],
+      ...body
+    }
+    // return c.json(storage.createUser(newUser), 201)
+  })
+  .get('/groups/:id', async (c) => {
+    const group = await storage.getGroupById(c.req.param('id'))
+    if (!group) return c.json({error: "Group not found."}, 404)
+    return c.json(group, 200)
   })
 
 export type AppType = typeof routes;
