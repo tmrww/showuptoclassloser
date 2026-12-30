@@ -1,74 +1,87 @@
-import { z } from "zod";
+import { z } from 'zod';
 
 export const INVITE_CODE_LENGTH: number = 5;
 
 export const userSchema = z.object({
-    id: z.uuidv7(),
-    displayName: z.string().max(16),
-    groups: z.array(z.uuidv7())
+  id: z.uuidv7(),
+  displayName: z.string().max(16),
+  groups: z.array(z.uuidv7()),
 });
 
 export const createUserSchema = userSchema.omit({
-    id: true,
-    groups: true,
+  id: true,
+  groups: true,
 });
 
 export type User = z.infer<typeof userSchema>;
 
 export const classSchema = z.object({
-    id: z.uuidv7(),
-    name: z.string(),
+  id: z.uuidv7(),
+  name: z.string(),
 });
 
 export const createClassSchema = classSchema.omit({
-    id: true,
+  id: true,
 });
 
 export type Class = z.infer<typeof classSchema>;
 
 export const uploadSchema = z.object({
-    id: z.uuidv7(),
-    timestamp: z.iso.datetime(),
-    originId: z.uuidv7(),
-    group: z.uuidv7(),
-    course: z.uuidv7(),
-    url: z.url(),
+  id: z.uuidv7(),
+  timestamp: z.iso.datetime(),
+  originId: z.uuidv7(),
+  group: z.uuidv7(),
+  course: z.uuidv7(),
+  url: z.url(),
 });
 
 export const createUploadSchema = uploadSchema.omit({
-    id: true,
-    timestamp: true,
+  id: true,
+  timestamp: true,
 });
 
 export type Upload = z.infer<typeof uploadSchema>;
 
 export const inviteSchema = z.object({
-    code: z.nanoid({ length: INVITE_CODE_LENGTH }),
-    group: z.uuidv7(),
-    remainingUses: z.number(),
+  code: z.nanoid({ length: INVITE_CODE_LENGTH }),
+  group: z.uuidv7(),
+  remainingUses: z.number(),
 });
 
 export const createInviteSchema = inviteSchema.omit({
-    code: true,
-    group: true,
+  code: true,
+  group: true,
 });
 
 export type Invite = z.infer<typeof inviteSchema>;
 
 export const groupSchema = z.object({
-    id: z.uuidv7(),
-    name: z.string().max(32),
-    members: z.array(z.object({ // index 0 should always be host
-        student: z.uuidv7(),
-        classes: z.array(z.uuidv7())
-    })),
-    invites: z.array(z.nanoid({ length: INVITE_CODE_LENGTH })),
+  id: z.uuidv7(),
+  name: z.string().max(32),
+  members: z.array(
+    z.object({
+      // index 0 should always be host
+      userId: z.uuidv7(),
+      classes: z.array(z.uuidv7()),
+    }),
+  ),
+  invites: z.array(z.nanoid({ length: INVITE_CODE_LENGTH })),
 });
+
+// for invites
+export const partialGroupSchema = groupSchema
+  .pick({
+    name: true,
+  })
+  .extend({
+    memberCount: z.number(),
+  });
 
 export const createGroupSchema = groupSchema.omit({
-    id: true,
-    members: true,
-    invites: true,
+  id: true,
+  members: true,
+  invites: true,
 });
 
+export type PartialGroup = z.infer<typeof partialGroupSchema>;
 export type Group = z.infer<typeof groupSchema>;

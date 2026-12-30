@@ -1,4 +1,4 @@
-import type { Class, Group, Invite, Upload, User } from "@app/shared";
+import type { Class, Group, Invite, Upload, User } from '@app/shared';
 
 export interface Storage {
   createUser(user: User): Promise<User>;
@@ -12,15 +12,11 @@ export interface Storage {
   createGroup(group: Group): Promise<Group>;
   getGroupById(id: string): Promise<Group | null>;
   listGroups(): Promise<Group[]>;
-  addMemberToGroup(
-    groupId: string,
-    studentId: string,
-    classIds?: string[],
-  ): Promise<Group | null>;
+  addMemberToGroup(groupId: string, userId: string, classIds?: string[]): Promise<Group | null>;
 
   createInvite(invite: Invite): Promise<Invite | null>;
   getInviteByCode(code: string): Promise<Invite | null>;
-  useInvite(code: string, studentId: string): Promise<Group | null>;
+  useInvite(code: string, userId: string): Promise<Group | null>;
 
   createUpload(upload: Upload): Promise<Upload | null>;
   listUploads(): Promise<Upload[]>;
@@ -66,7 +62,7 @@ export const storage: Storage = {
     groups.set(group.id, group);
 
     for (const member of group.members) {
-      const user = users.get(member.student);
+      const user = users.get(member.userId);
       if (user && !user.groups.includes(group.id)) {
         user.groups.push(group.id);
       }
@@ -83,16 +79,16 @@ export const storage: Storage = {
     return Array.from(groups.values());
   },
 
-  async addMemberToGroup(groupId, studentId, classIds = []) {
+  async addMemberToGroup(groupId, userId, classIds = []) {
     const group = groups.get(groupId);
     if (!group) return null;
 
-    const alreadyMember = group.members.some((m) => m.student === studentId);
+    const alreadyMember = group.members.some((m) => m.userId === userId);
     if (!alreadyMember) {
-      group.members.push({ student: studentId, classes: classIds });
+      group.members.push({ userId: userId, classes: classIds });
     }
 
-    const user = users.get(studentId);
+    const user = users.get(userId);
     if (user && !user.groups.includes(groupId)) {
       user.groups.push(groupId);
     }
@@ -113,14 +109,15 @@ export const storage: Storage = {
     return invites.get(code) ?? null;
   },
 
-  async useInvite(code, studentId) {
+  async useInvite(code, userId) {
     const invite = invites.get(code);
     if (!invite || invite.remainingUses <= 0) return null;
 
-    const group = await storage.addMemberToGroup(invite.group, studentId);
+    const group = await storage.addMemberToGroup(invite.group, userId);
     if (!group) return null;
 
     invite.remainingUses -= 1;
+    if (invite.remainingUses <= 0) invites.delete(code);
     return group;
   },
 
@@ -129,7 +126,7 @@ export const storage: Storage = {
     if (!group) return null;
     if (!users.has(upload.originId) || !classes.has(upload.course)) return null;
 
-    const isMember = group.members.some((m) => m.student === upload.originId);
+    const isMember = group.members.some((m) => m.userId === upload.originId);
     if (!isMember) return null;
 
     uploads.push(upload);
@@ -145,9 +142,7 @@ export const storage: Storage = {
   },
 
   async listUploadsByUser(userId, groupId) {
-    return uploads.filter(
-      (u) => u.originId === userId && (!groupId || u.group === groupId),
-    );
+    return uploads.filter((u) => u.originId === userId && (!groupId || u.group === groupId));
   },
 
   async listUploadsByCourse(groupId, courseId) {
