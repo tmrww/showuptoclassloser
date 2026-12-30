@@ -66,15 +66,14 @@ const routes = app
   .get('/users/:id', zValidator('param', userIdSchema), async (c) => {
     const user = await storage.getUserById(c.req.valid('param').id);
     if (!user) return c.json({ error: 'User not found.' }, 404);
+    const groups = await Promise.all(user.groups.map((id) => storage.getGroupById(id)));
+    const partialGroups = groups
+      .filter((g) => g !== null)
+      .map(({ name, members }) => ({ name, memberCount: members.length }));
     const partialUser: PartialUser = {
       id: user.id,
       displayName: user.displayName,
-      partialGroups: await Promise.all(
-        user.groups.map(async (g) => {
-          const { name, members } = (await storage.getGroupById(g))!;
-          return { name, memberCount: members.length };
-        }),
-      ),
+      partialGroups,
     };
     return c.json(partialUser, 200);
   })
