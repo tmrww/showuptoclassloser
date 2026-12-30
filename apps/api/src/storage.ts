@@ -2,6 +2,7 @@ import type { Class, Group, Invite, Upload, User } from '@app/shared';
 
 export interface Storage {
   createUser(user: User): Promise<User>;
+  updateUser(id: string, displayName: string): Promise<User | null>;
   getUserById(id: string): Promise<User | null>;
   listUsers(): Promise<User[]>;
 
@@ -34,6 +35,13 @@ const uploads: Upload[] = [];
 export const storage: Storage = {
   async createUser(user) {
     users.set(user.id, user);
+    return user;
+  },
+
+  async updateUser(id, displayName) {
+    const user = users.get(id);
+    if (!user) return null;
+    user.displayName = displayName;
     return user;
   },
 

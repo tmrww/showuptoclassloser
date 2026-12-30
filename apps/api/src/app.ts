@@ -39,7 +39,7 @@ app.use('*', async (c, next) => {
 
 const routes = app
   .get('/', (c) => {
-    return c.text('wassup beijing');
+    return c.text('alive');
   })
   // classes
   .get('/classes', async (c) => {
@@ -88,15 +88,21 @@ const routes = app
     };
     return c.json(await storage.createUser(newUser), 201);
   })
+  // users - onboarding/self lookup
+  .get('/users/me', authenticate, async (c) => {
+    return c.json(await storage.getUserById(c.get('userId')), 200);
+  })
+  .patch('/users/me', authenticate, zValidator('json', createUserSchema), async (c) => {
+    const updated = await storage.updateUser(c.get('userId'), c.req.valid('json').displayName);
+    if (!updated) return c.json({ error: 'Failed to update display name' }, 500);
+    return c.body(null, 204);
+  })
+  // users - lookup
   .get('/users/:user_id', async (c) => {
     const user = await storage.getUserById(c.req.param('user_id'));
     if (!user) return c.json({ error: 'User not found.' }, 404);
     return c.json(user, 200);
   })
-  // .get('/users/me', authenticate, async (c) => {
-  //   return c.json(await storage.getUserById(c.get('userId')), 200);
-  // })
-  // .patch('/users/me', authenticate)
   // groups
   .get(
     '/groups',
