@@ -4,9 +4,6 @@ import reactLogo from './assets/react.svg'
 import viteLogo from './assets/vite.svg'
 import './App.css'
 
-import { createClassSchema } from '@app/shared'
-console.log(createClassSchema.shape)
-
 function App() {
   const [count, setCount] = useState(0)
 

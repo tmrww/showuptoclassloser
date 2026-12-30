@@ -1,4 +1,5 @@
 import type { Class, Group, Invite, Upload, User } from '@app/shared';
+import { drizzleStorage } from './drizzleStorage.js';
 
 export interface Storage {
   createUser(user: User): Promise<User>;
@@ -9,6 +10,9 @@ export interface Storage {
   createClass(course: Class): Promise<Class>;
   getClassById(id: string): Promise<Class | null>;
   listClasses(): Promise<Class[]>;
+  listClassesByGroup(groupId: string): Promise<Class[]>;
+  listClassesByUser(userId: string, groupId: string): Promise<Class[]>;
+  addClassToMember(groupId: string, userId: string, classId: string): Promise<boolean>;
 
   createGroup(group: Group): Promise<Group>;
   getGroupById(id: string): Promise<Group | null>;
@@ -32,7 +36,7 @@ const groups = new Map<string, Group>();
 const invites = new Map<string, Invite>();
 const uploads: Upload[] = [];
 
-export const storage: Storage = {
+export const memoryStorage: Storage = {
   async createUser(user) {
     users.set(user.id, user);
     return user;
@@ -42,6 +46,7 @@ export const storage: Storage = {
     const user = users.get(id);
     if (!user) return null;
     user.displayName = displayName;
+    user.onboarded = true;
     return user;
   },
 
@@ -64,6 +69,41 @@ export const storage: Storage = {
 
   async listClasses() {
     return Array.from(classes.values());
+  },
+
+  async listClassesByGroup(groupId) {
+    const group = groups.get(groupId);
+    if (!group) return [];
+    const seen = new Set<string>();
+    const result: Class[] = [];
+    for (const member of group.members) {
+      for (const classId of member.classes) {
+        if (seen.has(classId)) continue;
+        seen.add(classId);
+        const course = classes.get(classId);
+        if (course) result.push(course);
+      }
+    }
+    return result;
+  },
+
+  async listClassesByUser(userId, groupId) {
+    const group = groups.get(groupId);
+    const member = group?.members.find((m) => m.userId === userId);
+    if (!member) return [];
+    return member.classes
+      .map((id) => classes.get(id))
+      .filter((c): c is Class => c !== undefined);
+  },
+
+  async addClassToMember(groupId, userId, classId) {
+    const group = groups.get(groupId);
+    const member = group?.members.find((m) => m.userId === userId);
+    if (!member || !classes.has(classId)) return false;
+    if (!member.classes.includes(classId)) {
+      member.classes.push(classId);
+    }
+    return true;
   },
 
   async createGroup(group) {
@@ -121,7 +161,7 @@ export const storage: Storage = {
     const invite = invites.get(code);
     if (!invite || invite.remainingUses <= 0) return null;
 
-    const group = await storage.addMemberToGroup(invite.group, userId);
+    const group = await memoryStorage.addMemberToGroup(invite.group, userId);
     if (!group) return null;
 
     invite.remainingUses -= 1;
@@ -157,3 +197,5 @@ export const storage: Storage = {
     return uploads.filter((u) => u.group === groupId && u.course === courseId);
   },
 };
+
+export const storage: Storage = process.env.DATABASE_URL ? drizzleStorage : memoryStorage;

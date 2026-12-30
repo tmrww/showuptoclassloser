@@ -3,14 +3,16 @@ import { z } from 'zod';
 export const INVITE_CODE_LENGTH: number = 5;
 
 export const userSchema = z.object({
-  id: z.uuidv7(),
-  displayName: z.string().max(16),
+  id: z.uuid(),
+  displayName: z.string().min(1).max(16),
   groups: z.array(z.uuidv7()),
+  onboarded: z.boolean(),
 });
 
 export const createUserSchema = userSchema.omit({
   id: true,
   groups: true,
+  onboarded: true,
 });
 
 export type User = z.infer<typeof userSchema>;
@@ -29,7 +31,7 @@ export type Class = z.infer<typeof classSchema>;
 export const uploadSchema = z.object({
   id: z.uuidv7(),
   timestamp: z.iso.datetime(),
-  originId: z.uuidv7(),
+  originId: z.uuid(),
   group: z.uuidv7(),
   course: z.uuidv7(),
   url: z.url(),
@@ -38,6 +40,8 @@ export const uploadSchema = z.object({
 export const createUploadSchema = uploadSchema.omit({
   id: true,
   timestamp: true,
+  originId: true,
+  group: true,
 });
 
 export type Upload = z.infer<typeof uploadSchema>;
@@ -45,7 +49,7 @@ export type Upload = z.infer<typeof uploadSchema>;
 export const inviteSchema = z.object({
   code: z.nanoid({ length: INVITE_CODE_LENGTH }),
   group: z.uuidv7(),
-  remainingUses: z.number(),
+  remainingUses: z.number().int().min(1),
 });
 
 export const createInviteSchema = inviteSchema.omit({
@@ -57,11 +61,11 @@ export type Invite = z.infer<typeof inviteSchema>;
 
 export const groupSchema = z.object({
   id: z.uuidv7(),
-  name: z.string().max(32),
+  name: z.string().min(1).max(32),
   members: z.array(
     z.object({
       // index 0 should always be host
-      userId: z.uuidv7(),
+      userId: z.uuid(),
       classes: z.array(z.uuidv7()),
     }),
   ),

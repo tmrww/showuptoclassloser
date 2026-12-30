@@ -5,6 +5,7 @@ node_modules
 dist
 .eslintcache
 *.tsbuildinfo
+.vscode
 
 # Until it's fleshed out
 AGENTS.md

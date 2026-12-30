@@ -25,14 +25,12 @@ import { storage } from './storage.js';
 import { authenticate, matchesGroup, validateInviteCode } from './middleware.js';
 import { nanoid } from 'nanoid';
 
-console.log(createClassSchema.shape);
-
 const app = new Hono();
 
 app.use('*', async (c, next) => {
   return cors({
     origin: (process.env.CORS_ORIGIN as string) ?? 'http://localhost:5173',
-    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowHeaders: ['Content-Type', 'Authorization'],
   })(c, next);
 });
@@ -40,33 +38,6 @@ app.use('*', async (c, next) => {
 const routes = app
   .get('/', (c) => {
     return c.text('alive');
-  })
-  // classes
-  .get('/classes', async (c) => {
-    return c.json(await storage.listClasses(), 200);
-  })
-  .post('/classes', zValidator('json', createClassSchema), async (c) => {
-    const body = c.req.valid('json');
-    const newClass: Class = {
-      id: v7(),
-      ...body,
-    };
-    return c.json(await storage.createClass(newClass), 201);
-  })
-  // uploads
-  .get('/uploads', async (c) => {
-    return c.json(await storage.listUploads(), 200);
-  })
-  .post('/uploads', zValidator('json', createUploadSchema), async (c) => {
-    const body = c.req.valid('json');
-    const newUpload: Upload = {
-      id: v7(),
-      timestamp: new Date().toISOString(),
-      ...body,
-    };
-    const uploaded = await storage.createUpload(newUpload);
-    if (!uploaded) return c.json({ error: 'Upload failed.' }, 404);
-    return c.json(uploaded, 201);
   })
   // users
   .get(
@@ -79,15 +50,19 @@ const routes = app
       return c.json(await storage.listUsers(), 200);
     },
   )
+  /*
+  - i don't think this is ever gonna be needed because using supabase for auth now
   .post('/users', zValidator('json', createUserSchema), async (c) => {
     const body = c.req.valid('json');
     const newUser: User = {
       id: v7(),
       displayName: body.displayName,
       groups: [],
+      onboarded: false,
     };
     return c.json(await storage.createUser(newUser), 201);
   })
+    */
   // users - onboarding/self lookup
   .get('/users/me', authenticate, async (c) => {
     return c.json(await storage.getUserById(c.get('userId')), 200);
@@ -136,8 +111,50 @@ const routes = app
     if (!group) return c.json({ error: 'Group not found.' }, 404);
     return c.json(group, 200); // add functionality for public/private groups later
   })
-  // invites (group side)
+  // group-scoped routes (authenticated + group membership required)
   .use('/groups/:group_id/*', authenticate, matchesGroup)
+  // classes (group side)
+  .get('/groups/:group_id/classes', async (c) => {
+    const groupId = c.req.param('group_id');
+    const userId = c.req.query('userId');
+    if (userId) {
+      return c.json(await storage.listClassesByUser(userId, groupId), 200);
+    }
+    return c.json(await storage.listClassesByGroup(groupId), 200);
+  })
+  .post('/groups/:group_id/classes', zValidator('json', createClassSchema), async (c) => {
+    const groupId = c.req.param('group_id');
+    const newClass: Class = {
+      id: v7(),
+      ...c.req.valid('json'),
+    };
+    const created = await storage.createClass(newClass);
+    await storage.addClassToMember(groupId, c.get('userId'), created.id);
+    return c.json(created, 201);
+  })
+  // uploads (group side)
+  .get('/groups/:group_id/uploads', async (c) => {
+    const groupId = c.req.param('group_id');
+    const userId = c.req.query('userId');
+    if (userId) {
+      return c.json(await storage.listUploadsByUser(userId, groupId), 200);
+    }
+    return c.json(await storage.listUploadsByGroup(groupId), 200);
+  })
+  .post('/groups/:group_id/uploads', zValidator('json', createUploadSchema), async (c) => {
+    const body = c.req.valid('json');
+    const newUpload: Upload = {
+      id: v7(),
+      timestamp: new Date().toISOString(),
+      originId: c.get('userId'),
+      group: c.req.param('group_id'),
+      ...body,
+    };
+    const uploaded = await storage.createUpload(newUpload);
+    if (!uploaded) return c.json({ error: 'Upload failed.' }, 404);
+    return c.json(uploaded, 201);
+  })
+  // invites (group side)
   .get('/groups/:group_id/invites', async (c) => {
     return c.json((await storage.getGroupById(c.req.param('group_id')))!.invites, 200);
   })

@@ -1,0 +1,90 @@
+import {
+  boolean,
+  check,
+  foreignKey,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey(),
+  displayName: varchar('display_name', { length: 16 }).notNull().default('Guest'),
+  onboarded: boolean('onboarded').notNull().default(false),
+});
+
+export const classes = pgTable('classes', {
+  id: uuid('id').primaryKey(),
+  name: text('name').notNull(),
+});
+
+export const groups = pgTable('groups', {
+  id: uuid('id').primaryKey(),
+  name: varchar('name', { length: 32 }).notNull(),
+});
+
+export const groupMembers = pgTable(
+  'group_members',
+  {
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    isHost: boolean('is_host').notNull().default(false),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.groupId, table.userId] })],
+);
+
+export const groupMemberClasses = pgTable(
+  'group_member_classes',
+  {
+    groupId: uuid('group_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    classId: uuid('class_id')
+      .notNull()
+      .references(() => classes.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.groupId, table.userId, table.classId] }),
+    foreignKey({
+      columns: [table.groupId, table.userId],
+      foreignColumns: [groupMembers.groupId, groupMembers.userId],
+      name: 'group_member_classes_member_fk',
+    }).onDelete('cascade'),
+  ],
+);
+
+export const invites = pgTable(
+  'invites',
+  {
+    code: varchar('code', { length: 5 }).primaryKey(),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    remainingUses: integer('remaining_uses').notNull(),
+  },
+  (table) => [check('invites_remaining_uses_check', sql`${table.remainingUses} >= 0`)],
+);
+
+export const uploads = pgTable('uploads', {
+  id: uuid('id').primaryKey(),
+  timestamp: timestamp('timestamp', { withTimezone: true }).notNull().defaultNow(),
+  originId: uuid('origin_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  groupId: uuid('group_id')
+    .notNull()
+    .references(() => groups.id, { onDelete: 'cascade' }),
+  courseId: uuid('course_id')
+    .notNull()
+    .references(() => classes.id, { onDelete: 'cascade' }),
+  url: text('url').notNull(),
+});
