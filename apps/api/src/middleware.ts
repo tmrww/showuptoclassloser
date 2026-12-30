@@ -18,20 +18,31 @@ export const authenticate = defineMiddleware<{
     return c.json({ error: 'Missing authentication token' }, 401);
 
   const token = authHeader.slice(7);
+  let userId: string | undefined;
   try {
     const { payload } = await jwtVerify(token, JWKS, {
       issuer: `https://${process.env.SUPABASE_PROJ_ID}.supabase.co/auth/v1`,
       audience: 'authenticated',
     });
-    const userId = payload.sub;
-    if (!userId) return c.json({ error: 'Missing user id' }, 401);
-    const user = await storage.getUserById(userId);
-    if (!user) return c.json({ error: 'User does not exist' }, 401);
-    c.set('user', user);
-    await next();
-  } catch {
+    userId = payload.sub;
+  } catch (err) {
+    console.error('JWT verification failed:', err);
     return c.json({ error: 'Invalid or expired token' }, 401);
   }
+
+  if (!userId) return c.json({ error: 'Missing user id' }, 401);
+  let user = await storage.getUserById(userId);
+  if (!user && !process.env.DATABASE_URL) {
+    user = await storage.createUser({
+      id: userId,
+      displayName: 'Guest',
+      groups: [],
+      onboarded: false,
+    });
+  }
+  if (!user) return c.json({ error: 'User does not exist' }, 401);
+  c.set('user', user);
+  await next();
 });
 
 export const matchesGroup = defineMiddleware<{ Variables: { user: User } }, '/groups/:id/*'>(

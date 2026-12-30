@@ -91,9 +91,7 @@ export const memoryStorage: Storage = {
     const group = groups.get(groupId);
     const member = group?.members.find((m) => m.userId === userId);
     if (!member) return [];
-    return member.classes
-      .map((id) => classes.get(id))
-      .filter((c): c is Class => c !== undefined);
+    return member.classes.map((id) => classes.get(id)).filter((c): c is Class => c !== undefined);
   },
 
   async addClassToMember(groupId, userId, classId) {
