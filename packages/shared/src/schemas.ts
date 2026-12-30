@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const INVITE_CODE_LENGTH: number = 5;
+
 export const userSchema = z.object({
     id: z.uuidv7(),
     displayName: z.string().max(16),
@@ -41,13 +43,14 @@ export const createUploadSchema = uploadSchema.omit({
 export type Upload = z.infer<typeof uploadSchema>;
 
 export const inviteSchema = z.object({
-    code: z.nanoid({ length: 4 }),
+    code: z.nanoid({ length: INVITE_CODE_LENGTH }),
     group: z.uuidv7(),
     remainingUses: z.number(),
 });
 
 export const createInviteSchema = inviteSchema.omit({
     code: true,
+    group: true,
 });
 
 export type Invite = z.infer<typeof inviteSchema>;
@@ -59,7 +62,7 @@ export const groupSchema = z.object({
         student: z.uuidv7(),
         classes: z.array(z.uuidv7())
     })),
-    invites: z.array(inviteSchema),
+    invites: z.array(z.nanoid({ length: INVITE_CODE_LENGTH })),
 });
 
 export const createGroupSchema = groupSchema.omit({

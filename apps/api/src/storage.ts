@@ -20,7 +20,7 @@ export interface Storage {
 
   createInvite(invite: Invite): Promise<Invite | null>;
   getInviteByCode(code: string): Promise<Invite | null>;
-  redeemInvite(code: string, studentId: string): Promise<Group | null>;
+  useInvite(code: string, studentId: string): Promise<Group | null>;
 
   createUpload(upload: Upload): Promise<Upload | null>;
   listUploads(): Promise<Upload[]>;
@@ -105,7 +105,7 @@ export const storage: Storage = {
     if (!group) return null;
 
     invites.set(invite.code, invite);
-    group.invites.push(invite);
+    group.invites.push(invite.code);
     return invite;
   },
 
@@ -113,7 +113,7 @@ export const storage: Storage = {
     return invites.get(code) ?? null;
   },
 
-  async redeemInvite(code, studentId) {
+  async useInvite(code, studentId) {
     const invite = invites.get(code);
     if (!invite || invite.remainingUses <= 0) return null;
 

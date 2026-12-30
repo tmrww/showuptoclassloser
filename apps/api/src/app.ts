@@ -1,15 +1,15 @@
-import { Hono, type MiddlewareHandler } from 'hono'
+import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { basicAuth } from 'hono/basic-auth'
-import { defineMiddleware } from 'hono/handler'
-import { createRemoteJWKSet, jwtVerify } from 'jose'
-
 import { zValidator } from '@hono/zod-validator'
 
 import { v7 } from 'uuid'
 
-import { createClassSchema, createGroupSchema, createUploadSchema, createUserSchema, type Class, type Group, type Upload, type User } from '@app/shared'
+import { createClassSchema, createGroupSchema, createInviteSchema, createUploadSchema, createUserSchema, INVITE_CODE_LENGTH, type Class, type Group, type Invite, type Upload, type User } from '@app/shared'
 import { storage } from './storage.js'
+
+import { authenticate, matchesGroup } from './middleware.js'
+import { nanoid } from 'nanoid'
 
 console.log(createClassSchema.shape);
 
@@ -22,27 +22,6 @@ app.use('*', async (c, next) => {
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"]
   })(c, next);
-})
-
-// auth
-const JWKS = createRemoteJWKSet(new URL(`https://${process.env.SUPABASE_PROJ_ID as string}.supabase.co/auth/v1/.well-known/jwks.json`))
-const authenticate = defineMiddleware<{
-  Variables: {'userId': string}
-}>(async (c, next) => {
-  const authHeader = c.req.header('Authorization')
-  if (!authHeader?.startsWith('Bearer ')) return c.json({error: "Missing authentication token"}, 401)
-  
-  const token = authHeader.slice(7)
-  try {
-    const { payload } = await jwtVerify(token, JWKS, { issuer: `https://${process.env.SUPABASE_PROJ_ID}.supabase.co/auth/v1`, audience: 'authenticated' })
-    const userId = payload.sub
-    if (!userId) return c.json({error: 'Missing user id'}, 401)
-    if (!await storage.getUserById(userId)) return c.json({error: 'User does not exist'}, 401)
-    c.set('userId', userId)
-    await next()
-  } catch (e) {
-    return c.json({ error: "Invalid or expired token" }, 401);
-  }
 })
 
 const routes = app
@@ -91,8 +70,8 @@ const routes = app
     }
     return c.json(storage.createUser(newUser), 201)
   })
-  .get('/users/:id', async (c) => {
-    const user = await storage.getUserById(c.req.param('id'))
+  .get('/users/:user_id', async (c) => {
+    const user = await storage.getUserById(c.req.param('user_id'))
     if (!user) return c.json({error: "User not found."}, 404)
     return c.json(user, 200)
   })
@@ -117,11 +96,30 @@ const routes = app
     }
     return c.json(storage.createGroup(newGroup), 201)
   })
-  .get('/groups/:id', async (c) => {
-    const group = await storage.getGroupById(c.req.param('id'))
+  .get('/groups/:group_id', async (c) => {
+    const group = await storage.getGroupById(c.req.param('group_id'))
     if (!group) return c.json({error: "Group not found."}, 404)
     return c.json(group, 200) // add functionality for public/private groups later
   })
+  // invites (group side)
+  .use('groups/:group_id/*', authenticate, matchesGroup)
+  .get('/groups/:group_id/invites', async (c) => {
+    return c.json((await storage.getGroupById(c.req.param('group_id')))!.invites, 200)
+  })
+  .post('/groups/:group_id/invites', zValidator('json', createInviteSchema), async (c) => {
+    const groupId = c.req.param('group_id')
+    const group = await storage.getGroupById(groupId)!
+    const newInviteCode: string = nanoid(INVITE_CODE_LENGTH);
+    const newInvite: Invite = {
+      code: newInviteCode,
+      group: groupId,
+      remainingUses: c.req.valid('json').remainingUses
+    }
+    const created = storage.createInvite(newInvite)
+    if (!created) return c.json({error: 'Failed to generate code'}, 500)
+    return c.json(created, 201)
+  })
+
 
 export type AppType = typeof routes;
 export default routes
