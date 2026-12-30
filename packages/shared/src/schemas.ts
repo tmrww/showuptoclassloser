@@ -2,21 +2,6 @@ import { z } from 'zod';
 
 export const INVITE_CODE_LENGTH: number = 5;
 
-export const userSchema = z.object({
-  id: z.uuid(),
-  displayName: z.string().min(1).max(16),
-  groups: z.array(z.uuidv7()),
-  onboarded: z.boolean(),
-});
-
-export const createUserSchema = userSchema.omit({
-  id: true,
-  groups: true,
-  onboarded: true,
-});
-
-export type User = z.infer<typeof userSchema>;
-
 export const classSchema = z.object({
   id: z.uuidv7(),
   name: z.string(),
@@ -89,6 +74,31 @@ export const createGroupSchema = groupSchema.omit({
 
 export type PartialGroup = z.infer<typeof partialGroupSchema>;
 export type Group = z.infer<typeof groupSchema>;
+
+export const userSchema = z.object({
+  id: z.uuid(),
+  displayName: z.string().min(1).max(16),
+  groups: z.array(z.uuidv7()),
+  onboarded: z.boolean(),
+});
+
+export const createUserSchema = userSchema.omit({
+  id: true,
+  groups: true,
+  onboarded: true,
+});
+
+export const partialUserSchema = userSchema
+  .omit({
+    onboarded: true,
+    groups: true,
+  })
+  .extend({
+    partialGroups: z.array(partialGroupSchema),
+  });
+
+export type User = z.infer<typeof userSchema>;
+export type PartialUser = z.infer<typeof partialUserSchema>;
 
 // URL param things
 export const userIdSchema = userSchema.pick({ id: true });

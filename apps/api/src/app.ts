@@ -20,6 +20,7 @@ import {
   type Group,
   type Invite,
   type PartialGroup,
+  type PartialUser,
   type Upload,
 } from '@app/shared';
 import { storage } from './storage.js';
@@ -65,7 +66,17 @@ const routes = app
   .get('/users/:id', zValidator('param', userIdSchema), async (c) => {
     const user = await storage.getUserById(c.req.valid('param').id);
     if (!user) return c.json({ error: 'User not found.' }, 404);
-    return c.json(user, 200);
+    const partialUser: PartialUser = {
+      id: user.id,
+      displayName: user.displayName,
+      partialGroups: await Promise.all(
+        user.groups.map(async (g) => {
+          const { name, members } = (await storage.getGroupById(g))!;
+          return { name, memberCount: members.length };
+        }),
+      ),
+    };
+    return c.json(partialUser, 200);
   })
   // groups
   .get(
