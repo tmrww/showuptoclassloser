@@ -2,6 +2,7 @@ import { defineMiddleware } from 'hono/handler';
 
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { storage } from './storage.js';
+import type { Group, User } from '@app/shared';
 
 // auth
 const JWKS = createRemoteJWKSet(
@@ -10,7 +11,7 @@ const JWKS = createRemoteJWKSet(
   ),
 );
 export const authenticate = defineMiddleware<{
-  Variables: { userId: string };
+  Variables: { user: User };
 }>(async (c, next) => {
   const authHeader = c.req.header('Authorization');
   if (!authHeader?.startsWith('Bearer '))
@@ -24,26 +25,26 @@ export const authenticate = defineMiddleware<{
     });
     const userId = payload.sub;
     if (!userId) return c.json({ error: 'Missing user id' }, 401);
-    if (!(await storage.getUserById(userId))) return c.json({ error: 'User does not exist' }, 401);
-    c.set('userId', userId);
+    const user = await storage.getUserById(userId);
+    if (!user) return c.json({ error: 'User does not exist' }, 401);
+    c.set('user', user);
     await next();
   } catch {
     return c.json({ error: 'Invalid or expired token' }, 401);
   }
 });
 
-export const matchesGroup = defineMiddleware<
-  { Variables: { userId: string } },
-  '/groups/:id/*'
->(async (c, next) => {
-  const user = await storage.getUserById(c.get('userId'));
-  if (!user?.groups.includes(c.req.param('id')))
-    return c.json({ error: 'User not in group.' }, 403);
-  await next();
-});
+export const matchesGroup = defineMiddleware<{ Variables: { user: User } }, '/groups/:id/*'>(
+  async (c, next) => {
+    const user = c.get('user');
+    if (!user?.groups.includes(c.req.param('id')))
+      return c.json({ error: 'User not in group.' }, 403);
+    await next();
+  },
+);
 
 export const validateInviteCode = defineMiddleware<
-  { Variables: { inviteCode: string; groupId: string } },
+  { Variables: { inviteCode: string; group: Group } },
   '/join/:code/*'
 >(async (c, next) => {
   const code = c.req.param('code'); // should work since i validated earlier
@@ -52,6 +53,6 @@ export const validateInviteCode = defineMiddleware<
   const group = await storage.getGroupById(invite.group);
   if (!group) return c.json({ error: 'Group not found' }, 500);
   c.set('inviteCode', code);
-  c.set('groupId', invite.group);
+  c.set('group', group);
   await next();
 });

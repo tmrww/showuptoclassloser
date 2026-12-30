@@ -54,10 +54,10 @@ const routes = app
   )
   // users - onboarding/self lookup
   .get('/users/me', authenticate, async (c) => {
-    return c.json(await storage.getUserById(c.get('userId')), 200);
+    return c.json(c.get('user'), 200);
   })
   .patch('/users/me', authenticate, zValidator('json', createUserSchema), async (c) => {
-    const updated = await storage.updateUser(c.get('userId'), c.req.valid('json').displayName);
+    const updated = await storage.updateUser(c.get('user').id, c.req.valid('json').displayName);
     if (!updated) return c.json({ error: 'Failed to update display name' }, 500);
     return c.body(null, 204);
   })
@@ -80,7 +80,7 @@ const routes = app
   )
   .post('/groups', authenticate, zValidator('json', createGroupSchema), async (c) => {
     const body = c.req.valid('json');
-    const user = await storage.getUserById(c.get('userId'));
+    const user = c.get('user');
     if (!user) return c.json({ error: 'User not found.' }, 400);
     const newGroup: Group = {
       id: v7(),
@@ -95,12 +95,12 @@ const routes = app
     };
     return c.json(await storage.createGroup(newGroup), 201);
   })
-  .get('/groups/:id', zValidator('param', groupIdSchema), async (c) => {
+  .get('/groups/:id', authenticate, zValidator('param', groupIdSchema), async (c) => {
     const group = await storage.getGroupById(c.req.valid('param').id);
     if (!group) return c.json({ error: 'Group not found.' }, 404);
     return c.json(group, 200); // add functionality for public/private groups later
   })
-  // group-scoped routes (authenticated + group membership required)
+  // group-scoped routes (authenticated AND group membership required)
   .use('/groups/:id/*', authenticate, matchesGroup)
   // classes (group side)
   .get(
@@ -127,7 +127,7 @@ const routes = app
         ...c.req.valid('json'),
       };
       const created = await storage.createClass(newClass);
-      await storage.addClassToMember(groupId, c.get('userId'), created.id);
+      await storage.addClassToMember(groupId, c.get('user').id, created.id);
       return c.json(created, 201);
     },
   )
@@ -154,7 +154,7 @@ const routes = app
       const newUpload: Upload = {
         id: v7(),
         timestamp: new Date().toISOString(),
-        originId: c.get('userId'),
+        originId: c.get('user').id,
         group: c.req.valid('param').id,
         ...body,
       };
@@ -190,7 +190,7 @@ const routes = app
     zValidator('param', inviteSchema.pick({ code: true })),
     validateInviteCode,
     async (c) => {
-      const group = (await storage.getGroupById(c.get('groupId')))!;
+      const group = c.get('group');
       const partialGroup: PartialGroup = {
         name: group.name,
         memberCount: group.members.length,
@@ -204,9 +204,9 @@ const routes = app
     zValidator('param', inviteSchema.pick({ code: true })),
     validateInviteCode,
     async (c) => {
-      const group = (await storage.getGroupById(c.get('groupId')))!;
-      if (group.members.some((m) => m.userId === c.get('userId'))) return c.body(null, 204);
-      const joined = await storage.useInvite(c.get('inviteCode'), c.get('userId'));
+      const group = c.get('group');
+      if (group.members.some((m) => m.userId === c.get('user').id)) return c.body(null, 204);
+      const joined = await storage.useInvite(c.get('inviteCode'), c.get('user').id);
       // how would we even get here tbh
       if (!joined) return c.json({ error: 'Failed to join group' }, 500);
       return c.json(joined, 201);
