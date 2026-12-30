@@ -11,6 +11,6 @@ export const pool = new Pool({
   user: process.env.DATABASE_USER,
   password: process.env.DATABASE_PASS,
   ssl: host?.includes('supabase') ? { rejectUnauthorized: false } : undefined,
-});
+}).on('error', (e) => console.error('Postgres pool error:', e));
 
 export const db = drizzle(pool, { schema });
