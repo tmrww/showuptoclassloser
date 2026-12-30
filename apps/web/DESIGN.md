@@ -1,8 +1,8 @@
-This design doc is meant for AI agents to review and follow when implementing.
+This design doc is meant for AI agents
 
 # Overview
 
-The frontend will be hosted on GitHub pages in a SSG setup. all API calls should be to a domain specified by the
+Use Vite with React
 
 # / - Homepage
 
