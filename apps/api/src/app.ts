@@ -11,14 +11,16 @@ import {
   createInviteSchema,
   createUploadSchema,
   createUserSchema,
+  groupIdSchema,
   INVITE_CODE_LENGTH,
   inviteSchema,
+  userIdQuerySchema,
+  userIdSchema,
   type Class,
   type Group,
   type Invite,
   type PartialGroup,
   type Upload,
-  type User,
 } from '@app/shared';
 import { storage } from './storage.js';
 
@@ -50,19 +52,6 @@ const routes = app
       return c.json(await storage.listUsers(), 200);
     },
   )
-  /*
-  - i don't think this is ever gonna be needed because using supabase for auth now
-  .post('/users', zValidator('json', createUserSchema), async (c) => {
-    const body = c.req.valid('json');
-    const newUser: User = {
-      id: v7(),
-      displayName: body.displayName,
-      groups: [],
-      onboarded: false,
-    };
-    return c.json(await storage.createUser(newUser), 201);
-  })
-    */
   // users - onboarding/self lookup
   .get('/users/me', authenticate, async (c) => {
     return c.json(await storage.getUserById(c.get('userId')), 200);
@@ -73,8 +62,8 @@ const routes = app
     return c.body(null, 204);
   })
   // users - lookup
-  .get('/users/:user_id', async (c) => {
-    const user = await storage.getUserById(c.req.param('user_id'));
+  .get('/users/:id', zValidator('param', userIdSchema), async (c) => {
+    const user = await storage.getUserById(c.req.valid('param').id);
     if (!user) return c.json({ error: 'User not found.' }, 404);
     return c.json(user, 200);
   })
@@ -106,70 +95,95 @@ const routes = app
     };
     return c.json(await storage.createGroup(newGroup), 201);
   })
-  .get('/groups/:group_id', async (c) => {
-    const group = await storage.getGroupById(c.req.param('group_id'));
+  .get('/groups/:id', zValidator('param', groupIdSchema), async (c) => {
+    const group = await storage.getGroupById(c.req.valid('param').id);
     if (!group) return c.json({ error: 'Group not found.' }, 404);
     return c.json(group, 200); // add functionality for public/private groups later
   })
   // group-scoped routes (authenticated + group membership required)
-  .use('/groups/:group_id/*', authenticate, matchesGroup)
+  .use('/groups/:id/*', authenticate, matchesGroup)
   // classes (group side)
-  .get('/groups/:group_id/classes', async (c) => {
-    const groupId = c.req.param('group_id');
-    const userId = c.req.query('userId');
-    if (userId) {
-      return c.json(await storage.listClassesByUser(userId, groupId), 200);
-    }
-    return c.json(await storage.listClassesByGroup(groupId), 200);
-  })
-  .post('/groups/:group_id/classes', zValidator('json', createClassSchema), async (c) => {
-    const groupId = c.req.param('group_id');
-    const newClass: Class = {
-      id: v7(),
-      ...c.req.valid('json'),
-    };
-    const created = await storage.createClass(newClass);
-    await storage.addClassToMember(groupId, c.get('userId'), created.id);
-    return c.json(created, 201);
-  })
+  .get(
+    '/groups/:id/classes',
+    zValidator('param', groupIdSchema),
+    zValidator('query', userIdQuerySchema),
+    async (c) => {
+      const groupId = c.req.valid('param').id;
+      const { userId } = c.req.valid('query');
+      if (userId) {
+        return c.json(await storage.listClassesByUser(userId, groupId), 200);
+      }
+      return c.json(await storage.listClassesByGroup(groupId), 200);
+    },
+  )
+  .post(
+    '/groups/:id/classes',
+    zValidator('param', groupIdSchema),
+    zValidator('json', createClassSchema),
+    async (c) => {
+      const groupId = c.req.valid('param').id;
+      const newClass: Class = {
+        id: v7(),
+        ...c.req.valid('json'),
+      };
+      const created = await storage.createClass(newClass);
+      await storage.addClassToMember(groupId, c.get('userId'), created.id);
+      return c.json(created, 201);
+    },
+  )
   // uploads (group side)
-  .get('/groups/:group_id/uploads', async (c) => {
-    const groupId = c.req.param('group_id');
-    const userId = c.req.query('userId');
-    if (userId) {
-      return c.json(await storage.listUploadsByUser(userId, groupId), 200);
-    }
-    return c.json(await storage.listUploadsByGroup(groupId), 200);
-  })
-  .post('/groups/:group_id/uploads', zValidator('json', createUploadSchema), async (c) => {
-    const body = c.req.valid('json');
-    const newUpload: Upload = {
-      id: v7(),
-      timestamp: new Date().toISOString(),
-      originId: c.get('userId'),
-      group: c.req.param('group_id'),
-      ...body,
-    };
-    const uploaded = await storage.createUpload(newUpload);
-    if (!uploaded) return c.json({ error: 'Upload failed.' }, 404);
-    return c.json(uploaded, 201);
-  })
+  .get(
+    '/groups/:id/uploads',
+    zValidator('param', groupIdSchema),
+    zValidator('query', userIdQuerySchema),
+    async (c) => {
+      const groupId = c.req.valid('param').id;
+      const { userId } = c.req.valid('query');
+      if (userId) {
+        return c.json(await storage.listUploadsByUser(userId, groupId), 200);
+      }
+      return c.json(await storage.listUploadsByGroup(groupId), 200);
+    },
+  )
+  .post(
+    '/groups/:id/uploads',
+    zValidator('param', groupIdSchema),
+    zValidator('json', createUploadSchema),
+    async (c) => {
+      const body = c.req.valid('json');
+      const newUpload: Upload = {
+        id: v7(),
+        timestamp: new Date().toISOString(),
+        originId: c.get('userId'),
+        group: c.req.valid('param').id,
+        ...body,
+      };
+      const uploaded = await storage.createUpload(newUpload);
+      if (!uploaded) return c.json({ error: 'Upload failed.' }, 404);
+      return c.json(uploaded, 201);
+    },
+  )
   // invites (group side)
-  .get('/groups/:group_id/invites', async (c) => {
-    return c.json((await storage.getGroupById(c.req.param('group_id')))!.invites, 200);
+  .get('/groups/:id/invites', zValidator('param', groupIdSchema), async (c) => {
+    return c.json((await storage.getGroupById(c.req.valid('param').id))!.invites, 200);
   })
-  .post('/groups/:group_id/invites', zValidator('json', createInviteSchema), async (c) => {
-    const groupId = c.req.param('group_id');
-    const newInviteCode: string = nanoid(INVITE_CODE_LENGTH);
-    const newInvite: Invite = {
-      code: newInviteCode,
-      group: groupId,
-      remainingUses: c.req.valid('json').remainingUses,
-    };
-    const created = await storage.createInvite(newInvite);
-    if (!created) return c.json({ error: 'Failed to generate code' }, 500);
-    return c.json(created, 201);
-  })
+  .post(
+    '/groups/:id/invites',
+    zValidator('param', groupIdSchema),
+    zValidator('json', createInviteSchema),
+    async (c) => {
+      const groupId = c.req.valid('param').id;
+      const newInviteCode: string = nanoid(INVITE_CODE_LENGTH);
+      const newInvite: Invite = {
+        code: newInviteCode,
+        group: groupId,
+        remainingUses: c.req.valid('json').remainingUses,
+      };
+      const created = await storage.createInvite(newInvite);
+      if (!created) return c.json({ error: 'Failed to generate code' }, 500);
+      return c.json(created, 201);
+    },
+  )
   // invites (user side)
   .get(
     '/join/:code',

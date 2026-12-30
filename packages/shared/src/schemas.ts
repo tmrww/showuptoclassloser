@@ -89,3 +89,8 @@ export const createGroupSchema = groupSchema.omit({
 
 export type PartialGroup = z.infer<typeof partialGroupSchema>;
 export type Group = z.infer<typeof groupSchema>;
+
+// URL param things
+export const userIdSchema = userSchema.pick({ id: true });
+export const groupIdSchema = groupSchema.pick({ id: true });
+export const userIdQuerySchema = z.object({ userId: userSchema.shape.id.optional() });

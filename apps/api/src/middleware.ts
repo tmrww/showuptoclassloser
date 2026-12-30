@@ -34,10 +34,10 @@ export const authenticate = defineMiddleware<{
 
 export const matchesGroup = defineMiddleware<
   { Variables: { userId: string } },
-  '/groups/:group_id/*'
+  '/groups/:id/*'
 >(async (c, next) => {
   const user = await storage.getUserById(c.get('userId'));
-  if (!user?.groups.includes(c.req.param('group_id')))
+  if (!user?.groups.includes(c.req.param('id')))
     return c.json({ error: 'User not in group.' }, 403);
   await next();
 });
