@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import dogeImage from '@/assets/doge.webp';
 import { Button } from '@/components/ui/button';
@@ -68,6 +69,7 @@ function ValidityDot({ status, label }: { status: 'empty' | 'invalid' | 'valid';
 }
 
 export function AuthPage({ initialMode }: AuthPageProps) {
+  const navigate = useNavigate();
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [hasSwitched, setHasSwitched] = useState(false);
   const [dogeMirrored, setDogeMirrored] = useState(initialMode === 'signup');
@@ -320,7 +322,13 @@ export function AuthPage({ initialMode }: AuthPageProps) {
               isLogin ? 'rounded-tl-none' : 'rounded-tr-none'
             }`}
           >
-            <form onSubmit={(e) => e.preventDefault()} className="flex flex-col gap-3.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                navigate('/users/me');
+              }}
+              className="flex flex-col gap-3.5"
+            >
               {/* Input 1 */}
               <div className="flex flex-col gap-1.5">
                 <div className="relative h-4">
@@ -488,6 +496,7 @@ export function AuthPage({ initialMode }: AuthPageProps) {
                     variant="outline"
                     size="icon"
                     aria-label={provider}
+                    onClick={() => navigate('/users/me')}
                     className="size-10 cursor-pointer rounded-full border-neutral-400/70 bg-white/90 shadow-xs transition-transform hover:-translate-y-0.5 hover:bg-white"
                   />
                 ))}

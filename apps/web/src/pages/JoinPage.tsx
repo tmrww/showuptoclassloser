@@ -1,8 +1,11 @@
+import { useNavigate } from 'react-router';
 import { motion } from 'motion/react';
 import placeholderProfileImage from '@/assets/placeholder_profile_image.webp';
 import { Button } from '@/components/ui/button';
 
 export function JoinPage() {
+  const navigate = useNavigate();
+
   return (
     <main className="no-scrollbar relative flex h-svh w-full flex-col items-center justify-center gap-7 overflow-hidden px-4">
       <motion.h1
@@ -65,6 +68,7 @@ export function JoinPage() {
       >
         <Button
           type="button"
+          onClick={() => navigate('/users/me')}
           className="h-11 cursor-pointer rounded-full bg-brand-sage px-8 text-sm font-semibold text-black shadow-[0_6px_18px_rgba(0,0,0,0.24)] transition-all hover:-translate-y-0.5 hover:bg-brand-sage-hover hover:shadow-[0_10px_24px_rgba(0,0,0,0.28)] sm:h-12 sm:px-9 sm:text-base"
         >
           Accept Invite

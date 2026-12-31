@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import catLaughImage from '@/assets/cat_laugh.webp';
 import shockedCatImage from '@/assets/shocked_cat.webp';
+import { InviteCodeButton } from '@/components/InviteCodeButton';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 
 const SCROLL_THRESHOLD = 12345;
 
@@ -21,14 +20,10 @@ export function HomePage() {
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
-  const codeWrapperRef = useRef<HTMLDivElement>(null);
-  const codeInputRef = useRef<HTMLInputElement>(null);
   const accumulatedScrollRef = useRef(0);
   const touchStartYRef = useRef<number | null>(null);
   const unlockedRef = useRef(false);
   const [footerUnlocked, setFooterUnlocked] = useState(false);
-  const [codeOpen, setCodeOpen] = useState(false);
-  const [inviteCode, setInviteCode] = useState('');
 
   useEffect(() => {
     if (footerUnlocked) return;
@@ -142,45 +137,6 @@ export function HomePage() {
     return () => cancelAnimationFrame(rafId);
   }, [footerUnlocked]);
 
-  useEffect(() => {
-    if (!codeOpen) return;
-
-    const rafId = requestAnimationFrame(() => {
-      codeInputRef.current?.focus();
-    });
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (
-        codeWrapperRef.current &&
-        event.target instanceof Node &&
-        !codeWrapperRef.current.contains(event.target)
-      ) {
-        setCodeOpen(false);
-      }
-    };
-
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setCodeOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleEscape);
-    return () => {
-      cancelAnimationFrame(rafId);
-      document.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleEscape);
-    };
-  }, [codeOpen]);
-
-  const handleCodeSubmit = (event: React.FormEvent) => {
-    event.preventDefault();
-    const trimmed = inviteCode.trim();
-    if (!trimmed) return;
-    navigate(`/join/${encodeURIComponent(trimmed)}`);
-  };
-
   return (
     <div
       ref={containerRef}
@@ -234,50 +190,7 @@ export function HomePage() {
                 </Link>
               </div>
 
-              <div ref={codeWrapperRef} className="relative flex flex-col items-center">
-                <Button
-                  type="button"
-                  aria-expanded={codeOpen}
-                  aria-controls="invite-code-dropdown"
-                  onClick={() => setCodeOpen((open) => !open)}
-                  className="h-11 cursor-pointer rounded-full bg-white px-7 text-sm font-semibold text-black shadow-[0_6px_18px_rgba(0,0,0,0.24)] transition-all hover:-translate-y-0.5 hover:bg-neutral-100 hover:shadow-[0_10px_24px_rgba(0,0,0,0.28)] sm:h-12 sm:px-8 sm:text-base"
-                >
-                  Have a code?
-                </Button>
-
-                <AnimatePresence>
-                  {codeOpen && (
-                    <motion.form
-                      id="invite-code-dropdown"
-                      onSubmit={handleCodeSubmit}
-                      initial={{ opacity: 0, y: -10, scale: 0.96 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -8, scale: 0.96 }}
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="absolute top-full left-1/2 z-20 mt-2.5 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-black/10 bg-white/95 p-1.5 pl-3.5 shadow-[0_10px_28px_rgba(0,0,0,0.22)] backdrop-blur-xs"
-                    >
-                      <Input
-                        ref={codeInputRef}
-                        type="text"
-                        value={inviteCode}
-                        onChange={(e) => setInviteCode(e.target.value)}
-                        placeholder="Enter code"
-                        aria-label="Invite code"
-                        className="h-8 w-28 border-0 bg-transparent px-0 text-sm font-medium tracking-wider text-black shadow-none placeholder:font-normal placeholder:tracking-normal placeholder:text-neutral-400 focus-visible:ring-0"
-                      />
-                      <Button
-                        type="submit"
-                        size="icon"
-                        disabled={!inviteCode.trim()}
-                        aria-label="Join with invite code"
-                        className="size-8 shrink-0 cursor-pointer rounded-full bg-brand-sage text-black transition-colors hover:bg-brand-sage-hover disabled:opacity-40"
-                      >
-                        <ArrowRight className="size-4" aria-hidden="true" />
-                      </Button>
-                    </motion.form>
-                  )}
-                </AnimatePresence>
-              </div>
+              <InviteCodeButton direction="down" />
             </motion.div>
           </div>
         </div>
