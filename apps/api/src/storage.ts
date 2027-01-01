@@ -3,7 +3,9 @@ import { drizzleStorage } from './drizzleStorage.js';
 
 export interface Storage {
   createUser(user: User): Promise<User>;
-  updateUser(id: string, displayName: string): Promise<User | null>;
+  updateUserDisplayName(id: string, displayName: string): Promise<User | null>;
+  updateUserIntroduction(id: string, introduction: string): Promise<User | null>;
+  updateUserAvatar(id: string, avatarUrl: string | null): Promise<User | null>;
   getUserById(id: string): Promise<User | null>;
   listUsers(): Promise<User[]>;
 
@@ -42,11 +44,25 @@ export const memoryStorage: Storage = {
     return user;
   },
 
-  async updateUser(id, displayName) {
+  async updateUserDisplayName(id, displayName) {
     const user = users.get(id);
     if (!user) return null;
     user.displayName = displayName;
     user.onboarded = true;
+    return user;
+  },
+
+  async updateUserIntroduction(id, introduction) {
+    const user = users.get(id);
+    if (!user) return null;
+    user.introduction = introduction;
+    return user;
+  },
+
+  async updateUserAvatar(id, avatarUrl) {
+    const user = users.get(id);
+    if (!user) return null;
+    user.avatarUrl = avatarUrl;
     return user;
   },
 

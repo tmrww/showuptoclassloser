@@ -15,7 +15,10 @@ import { sql } from 'drizzle-orm';
 export const users = pgTable('users', {
   id: uuid('id').primaryKey(),
   displayName: varchar('display_name', { length: 16 }).notNull().default('Guest'),
+  introduction: text('introduction').notNull().default('User has not set an introduction'),
+  avatarUrl: text('avatar_url'),
   onboarded: boolean('onboarded').notNull().default(false),
+  joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const classes = pgTable('classes', {

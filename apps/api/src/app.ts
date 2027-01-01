@@ -16,6 +16,7 @@ import {
   inviteSchema,
   userIdQuerySchema,
   userIdSchema,
+  userSchema,
   type Class,
   type Group,
   type Invite,
@@ -57,11 +58,38 @@ const routes = app
   .get('/users/me', authenticate, async (c) => {
     return c.json(c.get('user'), 200);
   })
-  .patch('/users/me', authenticate, zValidator('json', createUserSchema), async (c) => {
-    const updated = await storage.updateUser(c.get('user').id, c.req.valid('json').displayName);
-    if (!updated) return c.json({ error: 'Failed to update display name' }, 500);
-    return c.body(null, 204);
-  })
+  .patch(
+    '/users/me',
+    authenticate,
+    zValidator('json', createUserSchema.pick({ displayName: true })),
+    async (c) => {
+      const updated = await storage.updateUserDisplayName(
+        c.get('user').id,
+        c.req.valid('json').displayName,
+      );
+      if (!updated) return c.json({ error: 'Failed to update display name' }, 500);
+      return c.body(null, 204);
+    },
+  )
+  .patch(
+    '/users/me/introduction',
+    authenticate,
+    zValidator('json', userSchema.pick({ introduction: true })),
+    async (c) => {
+      const updated = await storage.updateUserIntroduction(
+        c.get('user').id,
+        c.req.valid('json').introduction,
+      );
+      if (!updated) return c.json({ error: 'Failed to update introduction' }, 500);
+      return c.body(null, 204);
+    },
+  )
+  .patch(
+    '/users/me/avatar',
+    authenticate,
+    zValidator('json', userSchema.pick({ avatarUrl: true })),
+    async (c) => {},
+  )
   // users - lookup
   .get('/users/:id', zValidator('param', userIdSchema), async (c) => {
     const user = await storage.getUserById(c.req.valid('param').id);
@@ -73,6 +101,9 @@ const routes = app
     const partialUser: PartialUser = {
       id: user.id,
       displayName: user.displayName,
+      introduction: user.introduction,
+      avatarUrl: user.avatarUrl,
+      joinedAt: user.joinedAt,
       partialGroups,
     };
     return c.json(partialUser, 200);

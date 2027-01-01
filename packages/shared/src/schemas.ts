@@ -78,15 +78,21 @@ export type Group = z.infer<typeof groupSchema>;
 export const userSchema = z.object({
   id: z.uuid(),
   displayName: z.string().min(1).max(16),
+  introduction: z.string().max(167),
+  avatarUrl: z.url().nullable(),
   groups: z.array(z.uuidv7()),
   onboarded: z.boolean(),
+  joinedAt: z.iso.datetime(),
 });
 
-export const createUserSchema = userSchema.omit({
-  id: true,
-  groups: true,
-  onboarded: true,
-});
+export const createUserSchema = userSchema
+  .pick({
+    displayName: true,
+  })
+  .extend({
+    introduction: z.string().max(167).optional(),
+    avatarUrl: z.url().nullable().optional(),
+  });
 
 export const partialUserSchema = userSchema
   .omit({

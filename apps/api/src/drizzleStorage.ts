@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
-import type { Group, Upload } from '@app/shared';
+import type { Group, Upload, User } from '@app/shared';
 import { db } from './db/index.js';
 import {
   classes,
@@ -71,35 +71,52 @@ async function hydrateGroups(groupRows: (typeof groups.$inferSelect)[]): Promise
   }));
 }
 
+async function updateUserFields(
+  id: string,
+  patch: Partial<Pick<typeof users.$inferInsert, 'displayName' | 'introduction' | 'avatarUrl' | 'onboarded'>>,
+): Promise<User | null> {
+  const [updated] = await db.update(users).set(patch).where(eq(users.id, id)).returning();
+  if (!updated) return null;
+
+  const memberships = await db
+    .select({ groupId: groupMembers.groupId })
+    .from(groupMembers)
+    .where(eq(groupMembers.userId, id));
+
+  return {
+    id: updated.id,
+    displayName: updated.displayName,
+    introduction: updated.introduction,
+    avatarUrl: updated.avatarUrl,
+    groups: memberships.map((m) => m.groupId),
+    onboarded: updated.onboarded,
+    joinedAt: updated.joinedAt.toISOString(),
+  };
+}
+
 export const drizzleStorage: Storage = {
   async createUser(user) {
     await db.insert(users).values({
       id: user.id,
       displayName: user.displayName,
+      introduction: user.introduction,
+      avatarUrl: user.avatarUrl,
       onboarded: user.onboarded,
+      joinedAt: new Date(user.joinedAt),
     });
     return user;
   },
 
-  async updateUser(id, displayName) {
-    const [updated] = await db
-      .update(users)
-      .set({ displayName, onboarded: true })
-      .where(eq(users.id, id))
-      .returning();
-    if (!updated) return null;
+  async updateUserDisplayName(id, displayName) {
+    return updateUserFields(id, { displayName, onboarded: true });
+  },
 
-    const memberships = await db
-      .select({ groupId: groupMembers.groupId })
-      .from(groupMembers)
-      .where(eq(groupMembers.userId, id));
+  async updateUserIntroduction(id, introduction) {
+    return updateUserFields(id, { introduction });
+  },
 
-    return {
-      id: updated.id,
-      displayName: updated.displayName,
-      groups: memberships.map((m) => m.groupId),
-      onboarded: updated.onboarded,
-    };
+  async updateUserAvatar(id, avatarUrl) {
+    return updateUserFields(id, { avatarUrl });
   },
 
   async getUserById(id) {
@@ -114,8 +131,11 @@ export const drizzleStorage: Storage = {
     return {
       id: user.id,
       displayName: user.displayName,
+      introduction: user.introduction,
+      avatarUrl: user.avatarUrl,
       groups: memberships.map((m) => m.groupId),
       onboarded: user.onboarded,
+      joinedAt: user.joinedAt.toISOString(),
     };
   },
 
@@ -135,8 +155,11 @@ export const drizzleStorage: Storage = {
     return userRows.map((u) => ({
       id: u.id,
       displayName: u.displayName,
+      introduction: u.introduction,
+      avatarUrl: u.avatarUrl,
       groups: groupsByUser.get(u.id) ?? [],
       onboarded: u.onboarded,
+      joinedAt: u.joinedAt.toISOString(),
     }));
   },
 

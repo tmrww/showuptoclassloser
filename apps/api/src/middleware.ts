@@ -36,8 +36,11 @@ export const authenticate = defineMiddleware<{
     user = await storage.createUser({
       id: userId,
       displayName: 'Guest',
+      introduction: 'User has not set an introduction',
+      avatarUrl: null,
       groups: [],
       onboarded: false,
+      joinedAt: new Date().toISOString(),
     });
   }
   if (!user) return c.json({ error: 'User does not exist' }, 401);

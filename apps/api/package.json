@@ -14,6 +14,7 @@
     "@app/shared": "*",
     "@hono/node-server": "^2.1.4",
     "@hono/zod-validator": "^0.9.2",
+    "@supabase/supabase-js": "^2.121.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.0",
     "jose": "^6.3.1",
