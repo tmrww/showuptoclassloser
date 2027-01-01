@@ -23,6 +23,9 @@ export const users = pgTable('users', {
 
 export const courses = pgTable('courses', {
   id: uuid('id').primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
 });
 

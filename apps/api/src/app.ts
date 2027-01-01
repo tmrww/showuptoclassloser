@@ -11,10 +11,13 @@ import {
   createInviteSchema,
   createUploadSchema,
   createUserSchema,
+  groupCourseParamSchema,
   groupIdParamSchema,
   INVITE_CODE_LENGTH,
   inviteSchema,
   courseIdParamSchema,
+  setMemberCoursesSchema,
+  updateCourseSchema,
   userIdParamSchema,
   userSchema,
   type Course,
@@ -109,6 +112,69 @@ const routes = app
     };
     return c.json(partialUser, 200);
   })
+  // courses (user-owned)
+  .use('/courses', authenticate)
+  .get('/courses', async (c) => {
+    return c.json(await storage.listCoursesByOwner(c.get('user').id), 200);
+  })
+  .post('/courses', zValidator('json', createCourseSchema), async (c) => {
+    const newCourse: Course = {
+      id: v7(),
+      userId: c.get('user').id,
+      ...c.req.valid('json'),
+    };
+    return c.json(await storage.createCourse(newCourse), 201);
+  })
+  .get('/courses/:courseId', zValidator('param', courseIdParamSchema), async (c) => {
+    const { courseId } = c.req.valid('param');
+    const course = await storage.getCourseById(courseId);
+    if (!course) return c.json({ error: 'Course not found.' }, 404);
+    if (course.userId !== c.get('user').id) return c.json({ error: 'Forbidden.' }, 403);
+    const courseUploads = await storage.listUploadsByCourse(courseId);
+    return c.json({ ...course, uploads: courseUploads }, 200);
+  })
+  .patch(
+    '/courses/:courseId',
+    zValidator('param', courseIdParamSchema),
+    zValidator('json', updateCourseSchema),
+    async (c) => {
+      const { courseId } = c.req.valid('param');
+      const updated = await storage.updateCourse(courseId, c.get('user').id, c.req.valid('json'));
+      if (!updated) return c.json({ error: 'Course not found.' }, 404);
+      return c.json(updated, 200);
+    },
+  )
+  .delete('/courses/:courseId', zValidator('param', courseIdParamSchema), async (c) => {
+    const { courseId } = c.req.valid('param');
+    const deleted = await storage.deleteCourse(courseId, c.get('user').id);
+    if (!deleted) return c.json({ error: 'Course not found.' }, 404);
+    return c.body(null, 204);
+  })
+  .get('/courses/:courseId/uploads', zValidator('param', courseIdParamSchema), async (c) => {
+    const { courseId } = c.req.valid('param');
+    const course = await storage.getCourseById(courseId);
+    if (!course) return c.json({ error: 'Course not found.' }, 404);
+    if (course.userId !== c.get('user').id) return c.json({ error: 'Forbidden.' }, 403);
+    return c.json(await storage.listUploadsByCourse(courseId), 200);
+  })
+  .post(
+    '/courses/:courseId/uploads',
+    zValidator('param', courseIdParamSchema),
+    zValidator('json', createUploadSchema),
+    async (c) => {
+      const { courseId } = c.req.valid('param');
+      const newUpload: Upload = {
+        id: v7(),
+        timestamp: new Date().toISOString(),
+        originId: c.get('user').id,
+        course: courseId,
+        ...c.req.valid('json'),
+      };
+      const uploaded = await storage.createUpload(newUpload);
+      if (!uploaded) return c.json({ error: 'Course not found.' }, 404);
+      return c.json(uploaded, 201);
+    },
+  )
   // groups
   .get(
     '/groups',
@@ -120,10 +186,10 @@ const routes = app
       return c.json(await storage.listGroups(), 200);
     },
   )
-  .post('/groups', authenticate, zValidator('json', createGroupSchema), async (c) => {
+  .use('/groups', authenticate)
+  .post('/groups', zValidator('json', createGroupSchema), async (c) => {
     const body = c.req.valid('json');
     const user = c.get('user');
-    if (!user) return c.json({ error: 'User not found.' }, 400);
     const newGroup: Group = {
       id: v7(),
       members: [
@@ -137,13 +203,13 @@ const routes = app
     };
     return c.json(await storage.createGroup(newGroup), 201);
   })
-  .get('/groups/:groupId', authenticate, zValidator('param', groupIdParamSchema), async (c) => {
+  .get('/groups/:groupId', zValidator('param', groupIdParamSchema), async (c) => {
     const group = await storage.getGroupById(c.req.valid('param').groupId);
     if (!group) return c.json({ error: 'Group not found.' }, 404);
     return c.json(group, 200); // add functionality for public/private groups later
   })
   // group-scoped routes (authenticated AND group membership required)
-  .use('/groups/:groupId/*', authenticate, matchesGroup)
+  .use('/groups/:groupId/*', matchesGroup)
   // courses (group side)
   .get(
     '/groups/:groupId/courses',
@@ -158,24 +224,21 @@ const routes = app
       return c.json(await storage.listCoursesByGroup(groupId), 200);
     },
   )
-  .post(
+  .put(
     '/groups/:groupId/courses',
     zValidator('param', groupIdParamSchema),
-    zValidator('json', createCourseSchema),
+    zValidator('json', setMemberCoursesSchema),
     async (c) => {
       const { groupId } = c.req.valid('param');
-      const newCourse: Course = {
-        id: v7(),
-        ...c.req.valid('json'),
-      };
-      const created = await storage.createCourse(newCourse);
-      await storage.addCourseToMember(groupId, c.get('user').id, created.id);
-      return c.json(created, 201);
+      const { courseIds } = c.req.valid('json');
+      const updated = await storage.setMemberCourses(groupId, c.get('user').id, courseIds);
+      if (!updated) return c.json({ error: 'One or more courses not found.' }, 400);
+      return c.json(updated, 200);
     },
   )
   .get(
     '/groups/:groupId/courses/:courseId',
-    zValidator('param', courseIdParamSchema),
+    zValidator('param', groupCourseParamSchema),
     async (c) => {
       const { courseId } = c.req.valid('param');
       const [course, courseUploads] = await Promise.all([
@@ -186,7 +249,7 @@ const routes = app
       return c.json({ ...course, uploads: courseUploads }, 200);
     },
   )
-  // uploads (group side)
+  // uploads (group side - read only; POST lives under /courses/:courseId/uploads)
   .get(
     '/groups/:groupId/uploads',
     zValidator('param', groupIdParamSchema),
@@ -198,23 +261,6 @@ const routes = app
         return c.json(await storage.listUploadsByUser(userId, groupId), 200);
       }
       return c.json(await storage.listUploadsByGroup(groupId), 200);
-    },
-  )
-  .post(
-    '/groups/:groupId/uploads',
-    zValidator('param', groupIdParamSchema),
-    zValidator('json', createUploadSchema),
-    async (c) => {
-      const body = c.req.valid('json');
-      const newUpload: Upload = {
-        id: v7(),
-        timestamp: new Date().toISOString(),
-        originId: c.get('user').id,
-        ...body,
-      };
-      const uploaded = await storage.createUpload(newUpload);
-      if (!uploaded) return c.json({ error: 'Upload failed.' }, 404);
-      return c.json(uploaded, 201);
     },
   )
   // invites (group side)

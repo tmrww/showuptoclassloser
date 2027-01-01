@@ -10,11 +10,14 @@ export interface Storage {
   listUsers(): Promise<User[]>;
 
   createCourse(course: Course): Promise<Course>;
+  updateCourse(courseId: string, userId: string, data: { name: string }): Promise<Course | null>;
+  deleteCourse(courseId: string, userId: string): Promise<boolean>;
   getCourseById(id: string): Promise<Course | null>;
   listCourses(): Promise<Course[]>;
+  listCoursesByOwner(userId: string): Promise<Course[]>;
   listCoursesByGroup(groupId: string): Promise<Course[]>;
   listCoursesByUser(userId: string, groupId: string): Promise<Course[]>;
-  addCourseToMember(groupId: string, userId: string, courseId: string): Promise<boolean>;
+  setMemberCourses(groupId: string, userId: string, courseIds: string[]): Promise<Course[] | null>;
 
   createGroup(group: Group): Promise<Group>;
   getGroupById(id: string): Promise<Group | null>;
@@ -79,12 +82,38 @@ export const memoryStorage: Storage = {
     return course;
   },
 
+  async updateCourse(courseId, userId, data) {
+    const course = courses.get(courseId);
+    if (!course || course.userId !== userId) return null;
+    course.name = data.name;
+    return course;
+  },
+
+  async deleteCourse(courseId, userId) {
+    const course = courses.get(courseId);
+    if (!course || course.userId !== userId) return false;
+    courses.delete(courseId);
+    for (const group of groups.values()) {
+      for (const member of group.members) {
+        member.courses = member.courses.filter((id) => id !== courseId);
+      }
+    }
+    for (let i = uploads.length - 1; i >= 0; i--) {
+      if (uploads[i].course === courseId) uploads.splice(i, 1);
+    }
+    return true;
+  },
+
   async getCourseById(id) {
     return courses.get(id) ?? null;
   },
 
   async listCourses() {
     return Array.from(courses.values());
+  },
+
+  async listCoursesByOwner(userId) {
+    return Array.from(courses.values()).filter((c) => c.userId === userId);
   },
 
   async listCoursesByGroup(groupId) {
@@ -110,14 +139,21 @@ export const memoryStorage: Storage = {
     return member.courses.map((id) => courses.get(id)).filter((c): c is Course => c !== undefined);
   },
 
-  async addCourseToMember(groupId, userId, courseId) {
+  async setMemberCourses(groupId, userId, courseIds) {
     const group = groups.get(groupId);
     const member = group?.members.find((m) => m.userId === userId);
-    if (!member || !courses.has(courseId)) return false;
-    if (!member.courses.includes(courseId)) {
-      member.courses.push(courseId);
+    if (!member) return null;
+
+    const uniqueIds = Array.from(new Set(courseIds));
+    const resolved: Course[] = [];
+    for (const id of uniqueIds) {
+      const course = courses.get(id);
+      if (!course || course.userId !== userId) return null;
+      resolved.push(course);
     }
-    return true;
+
+    member.courses = uniqueIds;
+    return resolved;
   },
 
   async createGroup(group) {
@@ -184,12 +220,8 @@ export const memoryStorage: Storage = {
   },
 
   async createUpload(upload) {
-    if (!users.has(upload.originId) || !courses.has(upload.course)) return null;
-
-    const enrolled = Array.from(groups.values()).some((g) =>
-      g.members.some((m) => m.userId === upload.originId && m.courses.includes(upload.course)),
-    );
-    if (!enrolled) return null;
+    const course = courses.get(upload.course);
+    if (!course || course.userId !== upload.originId) return null;
 
     uploads.push(upload);
     return upload;

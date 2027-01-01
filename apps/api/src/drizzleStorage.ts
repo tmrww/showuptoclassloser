@@ -169,6 +169,23 @@ export const drizzleStorage: Storage = {
     return course;
   },
 
+  async updateCourse(courseId, userId, data) {
+    const [updated] = await db
+      .update(courses)
+      .set({ name: data.name })
+      .where(and(eq(courses.id, courseId), eq(courses.userId, userId)))
+      .returning();
+    return updated ?? null;
+  },
+
+  async deleteCourse(courseId, userId) {
+    const deleted = await db
+      .delete(courses)
+      .where(and(eq(courses.id, courseId), eq(courses.userId, userId)))
+      .returning({ id: courses.id });
+    return deleted.length > 0;
+  },
+
   async getCourseById(id) {
     const [course] = await db.select().from(courses).where(eq(courses.id, id));
     return course ?? null;
@@ -178,9 +195,13 @@ export const drizzleStorage: Storage = {
     return db.select().from(courses);
   },
 
+  async listCoursesByOwner(userId) {
+    return db.select().from(courses).where(eq(courses.userId, userId));
+  },
+
   async listCoursesByGroup(groupId) {
     const rows = await db
-      .selectDistinct({ id: courses.id, name: courses.name })
+      .selectDistinct({ id: courses.id, userId: courses.userId, name: courses.name })
       .from(groupMemberCourses)
       .innerJoin(courses, eq(groupMemberCourses.courseId, courses.id))
       .where(eq(groupMemberCourses.groupId, groupId));
@@ -189,25 +210,43 @@ export const drizzleStorage: Storage = {
 
   async listCoursesByUser(userId, groupId) {
     const rows = await db
-      .select({ id: courses.id, name: courses.name })
+      .select({ id: courses.id, userId: courses.userId, name: courses.name })
       .from(groupMemberCourses)
       .innerJoin(courses, eq(groupMemberCourses.courseId, courses.id))
       .where(and(eq(groupMemberCourses.groupId, groupId), eq(groupMemberCourses.userId, userId)));
     return rows;
   },
 
-  async addCourseToMember(groupId, userId, courseId) {
+  async setMemberCourses(groupId, userId, courseIds) {
     const [member] = await db
       .select()
       .from(groupMembers)
       .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)));
-    if (!member) return false;
+    if (!member) return null;
 
-    const [course] = await db.select().from(courses).where(eq(courses.id, courseId));
-    if (!course) return false;
+    const uniqueIds = Array.from(new Set(courseIds));
+    let ownedCourses: (typeof courses.$inferSelect)[] = [];
+    if (uniqueIds.length > 0) {
+      ownedCourses = await db
+        .select()
+        .from(courses)
+        .where(and(inArray(courses.id, uniqueIds), eq(courses.userId, userId)));
+      if (ownedCourses.length !== uniqueIds.length) return null;
+    }
 
-    await db.insert(groupMemberCourses).values({ groupId, userId, courseId }).onConflictDoNothing();
-    return true;
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(groupMemberCourses)
+        .where(and(eq(groupMemberCourses.groupId, groupId), eq(groupMemberCourses.userId, userId)));
+
+      if (uniqueIds.length > 0) {
+        await tx
+          .insert(groupMemberCourses)
+          .values(uniqueIds.map((courseId) => ({ groupId, userId, courseId })));
+      }
+    });
+
+    return ownedCourses;
   },
 
   async createGroup(group) {
@@ -321,17 +360,11 @@ export const drizzleStorage: Storage = {
   },
 
   async createUpload(upload) {
-    const [enrolled] = await db
+    const [course] = await db
       .select()
-      .from(groupMemberCourses)
-      .where(
-        and(
-          eq(groupMemberCourses.userId, upload.originId),
-          eq(groupMemberCourses.courseId, upload.course),
-        ),
-      )
-      .limit(1);
-    if (!enrolled) return null;
+      .from(courses)
+      .where(and(eq(courses.id, upload.course), eq(courses.userId, upload.originId)));
+    if (!course) return null;
 
     const [inserted] = await db
       .insert(uploads)

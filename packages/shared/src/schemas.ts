@@ -4,11 +4,19 @@ export const INVITE_CODE_LENGTH: number = 5;
 
 export const courseSchema = z.object({
   id: z.uuidv7(),
-  name: z.string(),
+  userId: z.uuid(),
+  name: z.string().min(1),
 });
 
 export const createCourseSchema = courseSchema.omit({
   id: true,
+  userId: true,
+});
+
+export const updateCourseSchema = createCourseSchema;
+
+export const setMemberCoursesSchema = z.object({
+  courseIds: z.array(courseSchema.shape.id),
 });
 
 export type Course = z.infer<typeof courseSchema>;
@@ -25,6 +33,7 @@ export const createUploadSchema = uploadSchema.omit({
   id: true,
   timestamp: true,
   originId: true,
+  course: true,
 });
 
 export type Upload = z.infer<typeof uploadSchema>;
@@ -108,4 +117,8 @@ export type PartialUser = z.infer<typeof partialUserSchema>;
 export const userIdParamSchema = z.object({ userId: userSchema.shape.id });
 export const groupIdParamSchema = z.object({ groupId: groupSchema.shape.id });
 export const courseIdParamSchema = z.object({ courseId: courseSchema.shape.id });
+export const groupCourseParamSchema = z.object({
+  groupId: groupSchema.shape.id,
+  courseId: courseSchema.shape.id,
+});
 export const userIdQuerySchema = z.object({ userId: userSchema.shape.id.optional() });
