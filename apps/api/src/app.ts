@@ -6,23 +6,24 @@ import { zValidator } from '@hono/zod-validator';
 import { v7 } from 'uuid';
 
 import {
-  createClassSchema,
+  createCourseSchema,
   createGroupSchema,
   createInviteSchema,
   createUploadSchema,
   createUserSchema,
-  groupIdSchema,
+  groupIdParamSchema,
   INVITE_CODE_LENGTH,
   inviteSchema,
-  userIdQuerySchema,
-  userIdSchema,
+  courseIdParamSchema,
+  userIdParamSchema,
   userSchema,
-  type Class,
+  type Course,
   type Group,
   type Invite,
   type PartialGroup,
   type PartialUser,
   type Upload,
+  userIdQuerySchema,
 } from '@app/shared';
 import { storage } from './storage.js';
 
@@ -91,8 +92,8 @@ const routes = app
     async (c) => {},
   )
   // users - lookup
-  .get('/users/:id', zValidator('param', userIdSchema), async (c) => {
-    const user = await storage.getUserById(c.req.valid('param').id);
+  .get('/users/:userId', zValidator('param', userIdParamSchema), async (c) => {
+    const user = await storage.getUserById(c.req.valid('param').userId);
     if (!user) return c.json({ error: 'User not found.' }, 404);
     const groups = await Promise.all(user.groups.map((id) => storage.getGroupById(id)));
     const partialGroups = groups
@@ -128,7 +129,7 @@ const routes = app
       members: [
         {
           userId: user.id,
-          classes: [],
+          courses: [],
         },
       ],
       invites: [],
@@ -136,49 +137,54 @@ const routes = app
     };
     return c.json(await storage.createGroup(newGroup), 201);
   })
-  .get('/groups/:id', authenticate, zValidator('param', groupIdSchema), async (c) => {
-    const group = await storage.getGroupById(c.req.valid('param').id);
+  .get('/groups/:groupId', authenticate, zValidator('param', groupIdParamSchema), async (c) => {
+    const group = await storage.getGroupById(c.req.valid('param').groupId);
     if (!group) return c.json({ error: 'Group not found.' }, 404);
     return c.json(group, 200); // add functionality for public/private groups later
   })
   // group-scoped routes (authenticated AND group membership required)
-  .use('/groups/:id/*', authenticate, matchesGroup)
-  // classes (group side)
+  .use('/groups/:groupId/*', authenticate, matchesGroup)
+  // courses (group side)
   .get(
-    '/groups/:id/classes',
-    zValidator('param', groupIdSchema),
+    '/groups/:groupId/courses',
+    zValidator('param', groupIdParamSchema),
     zValidator('query', userIdQuerySchema),
     async (c) => {
-      const groupId = c.req.valid('param').id;
+      const { groupId } = c.req.valid('param');
       const { userId } = c.req.valid('query');
       if (userId) {
-        return c.json(await storage.listClassesByUser(userId, groupId), 200);
+        return c.json(await storage.listCoursesByUser(userId, groupId), 200);
       }
-      return c.json(await storage.listClassesByGroup(groupId), 200);
+      return c.json(await storage.listCoursesByGroup(groupId), 200);
     },
   )
   .post(
-    '/groups/:id/classes',
-    zValidator('param', groupIdSchema),
-    zValidator('json', createClassSchema),
+    '/groups/:groupId/courses',
+    zValidator('param', groupIdParamSchema),
+    zValidator('json', createCourseSchema),
     async (c) => {
-      const groupId = c.req.valid('param').id;
-      const newClass: Class = {
+      const { groupId } = c.req.valid('param');
+      const newCourse: Course = {
         id: v7(),
         ...c.req.valid('json'),
       };
-      const created = await storage.createClass(newClass);
-      await storage.addClassToMember(groupId, c.get('user').id, created.id);
+      const created = await storage.createCourse(newCourse);
+      await storage.addCourseToMember(groupId, c.get('user').id, created.id);
       return c.json(created, 201);
     },
   )
+  .get(
+    '/groups/:groupId/courses/:classId',
+    zValidator('param', groupIdParamSchema),
+    zValidator('param', courseIdParamSchema),
+  )
   // uploads (group side)
   .get(
-    '/groups/:id/uploads',
-    zValidator('param', groupIdSchema),
+    '/groups/:groupId/uploads',
+    zValidator('param', groupIdParamSchema),
     zValidator('query', userIdQuerySchema),
     async (c) => {
-      const groupId = c.req.valid('param').id;
+      const { groupId } = c.req.valid('param');
       const { userId } = c.req.valid('query');
       if (userId) {
         return c.json(await storage.listUploadsByUser(userId, groupId), 200);
@@ -187,16 +193,17 @@ const routes = app
     },
   )
   .post(
-    '/groups/:id/uploads',
-    zValidator('param', groupIdSchema),
+    '/groups/:groupId/uploads',
+    zValidator('param', groupIdParamSchema),
     zValidator('json', createUploadSchema),
     async (c) => {
       const body = c.req.valid('json');
+      const { groupId } = c.req.valid('param');
       const newUpload: Upload = {
         id: v7(),
         timestamp: new Date().toISOString(),
         originId: c.get('user').id,
-        group: c.req.valid('param').id,
+        group: groupId,
         ...body,
       };
       const uploaded = await storage.createUpload(newUpload);
@@ -205,15 +212,15 @@ const routes = app
     },
   )
   // invites (group side)
-  .get('/groups/:id/invites', zValidator('param', groupIdSchema), async (c) => {
-    return c.json((await storage.getGroupById(c.req.valid('param').id))!.invites, 200);
+  .get('/groups/:groupId/invites', zValidator('param', groupIdParamSchema), async (c) => {
+    return c.json((await storage.getGroupById(c.req.valid('param').groupId))!.invites, 200);
   })
   .post(
-    '/groups/:id/invites',
-    zValidator('param', groupIdSchema),
+    '/groups/:groupId/invites',
+    zValidator('param', groupIdParamSchema),
     zValidator('json', createInviteSchema),
     async (c) => {
-      const groupId = c.req.valid('param').id;
+      const { groupId } = c.req.valid('param');
       const newInviteCode: string = nanoid(INVITE_CODE_LENGTH);
       const newInvite: Invite = {
         code: newInviteCode,

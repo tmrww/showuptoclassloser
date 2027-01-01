@@ -21,7 +21,7 @@ export const users = pgTable('users', {
   joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const classes = pgTable('classes', {
+export const courses = pgTable('courses', {
   id: uuid('id').primaryKey(),
   name: text('name').notNull(),
 });
@@ -46,21 +46,21 @@ export const groupMembers = pgTable(
   (table) => [primaryKey({ columns: [table.groupId, table.userId] })],
 );
 
-export const groupMemberClasses = pgTable(
-  'group_member_classes',
+export const groupMemberCourses = pgTable(
+  'group_member_courses',
   {
     groupId: uuid('group_id').notNull(),
     userId: uuid('user_id').notNull(),
-    classId: uuid('class_id')
+    courseId: uuid('course_id')
       .notNull()
-      .references(() => classes.id, { onDelete: 'cascade' }),
+      .references(() => courses.id, { onDelete: 'cascade' }),
   },
   (table) => [
-    primaryKey({ columns: [table.groupId, table.userId, table.classId] }),
+    primaryKey({ columns: [table.groupId, table.userId, table.courseId] }),
     foreignKey({
       columns: [table.groupId, table.userId],
       foreignColumns: [groupMembers.groupId, groupMembers.userId],
-      name: 'group_member_classes_member_fk',
+      name: 'group_member_courses_member_fk',
     }).onDelete('cascade'),
   ],
 );
@@ -88,6 +88,6 @@ export const uploads = pgTable('uploads', {
     .references(() => groups.id, { onDelete: 'cascade' }),
   courseId: uuid('course_id')
     .notNull()
-    .references(() => classes.id, { onDelete: 'cascade' }),
+    .references(() => courses.id, { onDelete: 'cascade' }),
   url: text('url').notNull(),
 });

@@ -2,8 +2,8 @@ import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Group, Upload, User } from '@app/shared';
 import { db } from './db/index.js';
 import {
-  classes,
-  groupMemberClasses,
+  courses,
+  groupMemberCourses,
   groupMembers,
   groups,
   invites,
@@ -27,22 +27,22 @@ async function hydrateGroups(groupRows: (typeof groups.$inferSelect)[]): Promise
   if (groupRows.length === 0) return [];
   const groupIds = groupRows.map((g) => g.id);
 
-  const [memberRows, memberClassRows, inviteRows] = await Promise.all([
+  const [memberRows, memberCourseRows, inviteRows] = await Promise.all([
     db
       .select()
       .from(groupMembers)
       .where(inArray(groupMembers.groupId, groupIds))
       .orderBy(desc(groupMembers.isHost), asc(groupMembers.joinedAt)),
-    db.select().from(groupMemberClasses).where(inArray(groupMemberClasses.groupId, groupIds)),
+    db.select().from(groupMemberCourses).where(inArray(groupMemberCourses.groupId, groupIds)),
     db.select().from(invites).where(inArray(invites.groupId, groupIds)),
   ]);
 
-  const classMap = new Map<string, string[]>();
-  for (const row of memberClassRows) {
+  const courseMap = new Map<string, string[]>();
+  for (const row of memberCourseRows) {
     const key = `${row.groupId}:${row.userId}`;
-    const list = classMap.get(key) ?? [];
-    list.push(row.classId);
-    classMap.set(key, list);
+    const list = courseMap.get(key) ?? [];
+    list.push(row.courseId);
+    courseMap.set(key, list);
   }
 
   const membersByGroup = new Map<string, Group['members']>();
@@ -50,7 +50,7 @@ async function hydrateGroups(groupRows: (typeof groups.$inferSelect)[]): Promise
     const list = membersByGroup.get(m.groupId) ?? [];
     list.push({
       userId: m.userId,
-      classes: classMap.get(`${m.groupId}:${m.userId}`) ?? [],
+      courses: courseMap.get(`${m.groupId}:${m.userId}`) ?? [],
     });
     membersByGroup.set(m.groupId, list);
   }
@@ -73,7 +73,9 @@ async function hydrateGroups(groupRows: (typeof groups.$inferSelect)[]): Promise
 
 async function updateUserFields(
   id: string,
-  patch: Partial<Pick<typeof users.$inferInsert, 'displayName' | 'introduction' | 'avatarUrl' | 'onboarded'>>,
+  patch: Partial<
+    Pick<typeof users.$inferInsert, 'displayName' | 'introduction' | 'avatarUrl' | 'onboarded'>
+  >,
 ): Promise<User | null> {
   const [updated] = await db.update(users).set(patch).where(eq(users.id, id)).returning();
   if (!updated) return null;
@@ -163,54 +165,49 @@ export const drizzleStorage: Storage = {
     }));
   },
 
-  async createClass(course) {
-    await db.insert(classes).values(course);
+  async createCourse(course) {
+    await db.insert(courses).values(course);
     return course;
   },
 
-  async getClassById(id) {
-    const [course] = await db.select().from(classes).where(eq(classes.id, id));
+  async getCourseById(id) {
+    const [course] = await db.select().from(courses).where(eq(courses.id, id));
     return course ?? null;
   },
 
-  async listClasses() {
-    return db.select().from(classes);
+  async listCourses() {
+    return db.select().from(courses);
   },
 
-  async listClassesByGroup(groupId) {
+  async listCoursesByGroup(groupId) {
     const rows = await db
-      .selectDistinct({ id: classes.id, name: classes.name })
-      .from(groupMemberClasses)
-      .innerJoin(classes, eq(groupMemberClasses.classId, classes.id))
-      .where(eq(groupMemberClasses.groupId, groupId));
+      .selectDistinct({ id: courses.id, name: courses.name })
+      .from(groupMemberCourses)
+      .innerJoin(courses, eq(groupMemberCourses.courseId, courses.id))
+      .where(eq(groupMemberCourses.groupId, groupId));
     return rows;
   },
 
-  async listClassesByUser(userId, groupId) {
+  async listCoursesByUser(userId, groupId) {
     const rows = await db
-      .select({ id: classes.id, name: classes.name })
-      .from(groupMemberClasses)
-      .innerJoin(classes, eq(groupMemberClasses.classId, classes.id))
-      .where(
-        and(eq(groupMemberClasses.groupId, groupId), eq(groupMemberClasses.userId, userId)),
-      );
+      .select({ id: courses.id, name: courses.name })
+      .from(groupMemberCourses)
+      .innerJoin(courses, eq(groupMemberCourses.courseId, courses.id))
+      .where(and(eq(groupMemberCourses.groupId, groupId), eq(groupMemberCourses.userId, userId)));
     return rows;
   },
 
-  async addClassToMember(groupId, userId, classId) {
+  async addCourseToMember(groupId, userId, courseId) {
     const [member] = await db
       .select()
       .from(groupMembers)
       .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)));
     if (!member) return false;
 
-    const [course] = await db.select().from(classes).where(eq(classes.id, classId));
+    const [course] = await db.select().from(courses).where(eq(courses.id, courseId));
     if (!course) return false;
 
-    await db
-      .insert(groupMemberClasses)
-      .values({ groupId, userId, classId })
-      .onConflictDoNothing();
+    await db.insert(groupMemberCourses).values({ groupId, userId, courseId }).onConflictDoNothing();
     return true;
   },
 
@@ -227,15 +224,15 @@ export const drizzleStorage: Storage = {
           })),
         );
 
-        const memberClasses = group.members.flatMap((m) =>
-          m.classes.map((classId) => ({
+        const memberCourses = group.members.flatMap((m) =>
+          m.courses.map((courseId) => ({
             groupId: group.id,
             userId: m.userId,
-            classId,
+            courseId,
           })),
         );
-        if (memberClasses.length > 0) {
-          await tx.insert(groupMemberClasses).values(memberClasses);
+        if (memberCourses.length > 0) {
+          await tx.insert(groupMemberCourses).values(memberCourses);
         }
       }
     });
@@ -255,7 +252,7 @@ export const drizzleStorage: Storage = {
     return hydrateGroups(groupRows);
   },
 
-  async addMemberToGroup(groupId, userId, classIds = []) {
+  async addMemberToGroup(groupId, userId, courseIds = []) {
     const [group] = await db.select().from(groups).where(eq(groups.id, groupId));
     if (!group) return null;
 
@@ -265,10 +262,10 @@ export const drizzleStorage: Storage = {
         .values({ groupId, userId, isHost: false })
         .onConflictDoNothing();
 
-      if (classIds.length > 0) {
+      if (courseIds.length > 0) {
         await tx
-          .insert(groupMemberClasses)
-          .values(classIds.map((classId) => ({ groupId, userId, classId })))
+          .insert(groupMemberCourses)
+          .values(courseIds.map((courseId) => ({ groupId, userId, courseId })))
           .onConflictDoNothing();
       }
     });
@@ -331,7 +328,7 @@ export const drizzleStorage: Storage = {
       .where(and(eq(groupMembers.groupId, upload.group), eq(groupMembers.userId, upload.originId)));
     if (!membership) return null;
 
-    const [course] = await db.select().from(classes).where(eq(classes.id, upload.course));
+    const [course] = await db.select().from(courses).where(eq(courses.id, upload.course));
     if (!course) return null;
 
     const [inserted] = await db

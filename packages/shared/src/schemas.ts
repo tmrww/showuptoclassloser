@@ -2,16 +2,16 @@ import { z } from 'zod';
 
 export const INVITE_CODE_LENGTH: number = 5;
 
-export const classSchema = z.object({
+export const courseSchema = z.object({
   id: z.uuidv7(),
   name: z.string(),
 });
 
-export const createClassSchema = classSchema.omit({
+export const createCourseSchema = courseSchema.omit({
   id: true,
 });
 
-export type Class = z.infer<typeof classSchema>;
+export type Course = z.infer<typeof courseSchema>;
 
 export const uploadSchema = z.object({
   id: z.uuidv7(),
@@ -51,7 +51,7 @@ export const groupSchema = z.object({
     z.object({
       // index 0 should always be host
       userId: z.uuid(),
-      classes: z.array(z.uuidv7()),
+      courses: z.array(z.uuidv7()),
     }),
   ),
   invites: z.array(z.nanoid({ length: INVITE_CODE_LENGTH })),
@@ -107,6 +107,7 @@ export type User = z.infer<typeof userSchema>;
 export type PartialUser = z.infer<typeof partialUserSchema>;
 
 // URL param things
-export const userIdSchema = userSchema.pick({ id: true });
-export const groupIdSchema = groupSchema.pick({ id: true });
+export const userIdParamSchema = z.object({ userId: userSchema.shape.id });
+export const groupIdParamSchema = z.object({ groupId: groupSchema.shape.id });
+export const courseIdParamSchema = z.object({ groupId: courseSchema.shape.id });
 export const userIdQuerySchema = z.object({ userId: userSchema.shape.id.optional() });
