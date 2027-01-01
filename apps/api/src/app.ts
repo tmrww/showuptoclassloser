@@ -30,7 +30,7 @@ import {
 } from '@app/shared';
 import { storage } from './storage.js';
 
-import { authenticate, matchesGroup, validateInviteCode } from './middleware.js';
+import { authenticate, matchesCourse, matchesGroup, validateInviteCode } from './middleware.js';
 import { nanoid } from 'nanoid';
 
 const app = new Hono();
@@ -43,11 +43,10 @@ app.use('*', async (c, next) => {
   })(c, next);
 });
 
-const routes = app
+const users = new Hono()
   .get('/', (c) => {
     return c.text('alive');
   })
-  // users
   .get(
     '/users',
     basicAuth({
@@ -58,7 +57,6 @@ const routes = app
       return c.json(await storage.listUsers(), 200);
     },
   )
-  // users - onboarding/self lookup
   .get('/users/me', authenticate, async (c) => {
     return c.json(c.get('user'), 200);
   })
@@ -98,10 +96,11 @@ const routes = app
   .get('/users/:userId', zValidator('param', userIdParamSchema), async (c) => {
     const user = await storage.getUserById(c.req.valid('param').userId);
     if (!user) return c.json({ error: 'User not found.' }, 404);
-    const groups = await Promise.all(user.groups.map((id) => storage.getGroupById(id)));
-    const partialGroups = groups
-      .filter((g) => g !== null)
-      .map(({ name, members }) => ({ name, memberCount: members.length }));
+    const groups = await storage.getGroupsByIds(user.groups);
+    const partialGroups = groups.map(({ name, members }) => ({
+      name,
+      memberCount: members.length,
+    }));
     const partialUser: PartialUser = {
       id: user.id,
       displayName: user.displayName,
@@ -111,9 +110,9 @@ const routes = app
       partialGroups,
     };
     return c.json(partialUser, 200);
-  })
-  // courses (user-owned)
-  .use('/courses', authenticate)
+  });
+const courses = new Hono()
+  .use('/courses/*', authenticate)
   .get('/courses', async (c) => {
     return c.json(await storage.listCoursesByOwner(c.get('user').id), 200);
   })
@@ -125,57 +124,39 @@ const routes = app
     };
     return c.json(await storage.createCourse(newCourse), 201);
   })
-  .get('/courses/:courseId', zValidator('param', courseIdParamSchema), async (c) => {
-    const { courseId } = c.req.valid('param');
-    const course = await storage.getCourseById(courseId);
-    if (!course) return c.json({ error: 'Course not found.' }, 404);
-    if (course.userId !== c.get('user').id) return c.json({ error: 'Forbidden.' }, 403);
-    const courseUploads = await storage.listUploadsByCourse(courseId);
+  .use('/courses/:courseId/*', zValidator('param', courseIdParamSchema), matchesCourse)
+  .get('/courses/:courseId', async (c) => {
+    const course = c.get('course');
+    const courseUploads = await storage.listUploadsByCourse(course.id);
     return c.json({ ...course, uploads: courseUploads }, 200);
   })
-  .patch(
-    '/courses/:courseId',
-    zValidator('param', courseIdParamSchema),
-    zValidator('json', updateCourseSchema),
-    async (c) => {
-      const { courseId } = c.req.valid('param');
-      const updated = await storage.updateCourse(courseId, c.get('user').id, c.req.valid('json'));
-      if (!updated) return c.json({ error: 'Course not found.' }, 404);
-      return c.json(updated, 200);
-    },
-  )
-  .delete('/courses/:courseId', zValidator('param', courseIdParamSchema), async (c) => {
-    const { courseId } = c.req.valid('param');
-    const deleted = await storage.deleteCourse(courseId, c.get('user').id);
-    if (!deleted) return c.json({ error: 'Course not found.' }, 404);
+  .patch('/courses/:courseId', zValidator('json', updateCourseSchema), async (c) => {
+    const course = c.get('course');
+    const updated = await storage.updateCourse(course.id, c.get('user').id, c.req.valid('json'));
+    return c.json(updated, 200);
+  })
+  .delete('/courses/:courseId', async (c) => {
+    const course = c.get('course');
+    const deleted = await storage.deleteCourse(course.id, c.get('user').id);
     return c.body(null, 204);
   })
-  .get('/courses/:courseId/uploads', zValidator('param', courseIdParamSchema), async (c) => {
-    const { courseId } = c.req.valid('param');
-    const course = await storage.getCourseById(courseId);
-    if (!course) return c.json({ error: 'Course not found.' }, 404);
-    if (course.userId !== c.get('user').id) return c.json({ error: 'Forbidden.' }, 403);
-    return c.json(await storage.listUploadsByCourse(courseId), 200);
+  .get('/courses/:courseId/uploads', async (c) => {
+    const course = c.get('course');
+    return c.json(await storage.listUploadsByCourse(course.id), 200);
   })
-  .post(
-    '/courses/:courseId/uploads',
-    zValidator('param', courseIdParamSchema),
-    zValidator('json', createUploadSchema),
-    async (c) => {
-      const { courseId } = c.req.valid('param');
-      const newUpload: Upload = {
-        id: v7(),
-        timestamp: new Date().toISOString(),
-        originId: c.get('user').id,
-        course: courseId,
-        ...c.req.valid('json'),
-      };
-      const uploaded = await storage.createUpload(newUpload);
-      if (!uploaded) return c.json({ error: 'Course not found.' }, 404);
-      return c.json(uploaded, 201);
-    },
-  )
-  // groups
+  .post('/courses/:courseId/uploads', zValidator('json', createUploadSchema), async (c) => {
+    const course = c.get('course');
+    const newUpload: Upload = {
+      id: v7(),
+      timestamp: new Date().toISOString(),
+      originId: c.get('user').id,
+      course: course.id,
+      ...c.req.valid('json'),
+    };
+    const uploaded = await storage.createUpload(newUpload);
+    return c.json(uploaded, 201);
+  });
+const groups = new Hono()
   .get(
     '/groups',
     basicAuth({
@@ -186,7 +167,7 @@ const routes = app
       return c.json(await storage.listGroups(), 200);
     },
   )
-  .use('/groups', authenticate)
+  .use('/groups/*', authenticate)
   .post('/groups', zValidator('json', createGroupSchema), async (c) => {
     const body = c.req.valid('json');
     const user = c.get('user');
@@ -239,6 +220,12 @@ const routes = app
   .get(
     '/groups/:groupId/courses/:courseId',
     zValidator('param', groupCourseParamSchema),
+    async (c, next) => {
+      const group = await storage.getGroupById(c.req.valid('param').groupId);
+      if (!group?.members.some((u) => u.courses.includes(c.req.valid('param').courseId)))
+        return c.json({ error: 'Course not found.' }, 404);
+      await next();
+    },
     async (c) => {
       const { courseId } = c.req.valid('param');
       const [course, courseUploads] = await Promise.all([
@@ -283,8 +270,9 @@ const routes = app
       if (!created) return c.json({ error: 'Failed to generate code' }, 500);
       return c.json(created, 201);
     },
-  )
-  // invites (user side)
+  );
+// invites (user side)
+const join = new Hono()
   .get(
     '/join/:code',
     zValidator('param', inviteSchema.pick({ code: true })),
@@ -312,5 +300,7 @@ const routes = app
       return c.json(joined, 201);
     },
   );
+
+const routes = app.route('/', users).route('/', courses).route('/', groups).route('/', join);
 export type AppType = typeof routes;
 export default routes;

@@ -285,6 +285,12 @@ export const drizzleStorage: Storage = {
     return hydrated ?? null;
   },
 
+  async getGroupsByIds(ids) {
+    if (ids.length === 0) return [];
+    const groupRows = await db.select().from(groups).where(inArray(groups.id, ids));
+    return hydrateGroups(groupRows);
+  },
+
   async listGroups() {
     const groupRows = await db.select().from(groups);
     return hydrateGroups(groupRows);

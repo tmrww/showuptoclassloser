@@ -2,7 +2,7 @@ import { defineMiddleware } from 'hono/handler';
 
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { storage } from './storage.js';
-import type { Group, User } from '@app/shared';
+import type { Course, Group, User } from '@app/shared';
 
 // auth
 const JWKS = createRemoteJWKSet(
@@ -56,6 +56,17 @@ export const matchesGroup = defineMiddleware<{ Variables: { user: User } }, '/gr
     await next();
   },
 );
+
+export const matchesCourse = defineMiddleware<
+  { Variables: { user: User; course: Course } },
+  '/courses/:courseId/*'
+>(async (c, next) => {
+  const user = c.get('user');
+  const course = await storage.getCourseById(c.req.param('courseId'));
+  if (!(course?.userId === user.id)) return c.json({ error: 'No course exists for user.' }, 404);
+  c.set('course', course);
+  await next();
+});
 
 export const validateInviteCode = defineMiddleware<
   { Variables: { inviteCode: string; group: Group } },

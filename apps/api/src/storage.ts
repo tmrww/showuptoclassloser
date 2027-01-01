@@ -21,6 +21,7 @@ export interface Storage {
 
   createGroup(group: Group): Promise<Group>;
   getGroupById(id: string): Promise<Group | null>;
+  getGroupsByIds(ids: string[]): Promise<Group[]>;
   listGroups(): Promise<Group[]>;
   addMemberToGroup(groupId: string, userId: string, courseIds?: string[]): Promise<Group | null>;
 
@@ -171,6 +172,10 @@ export const memoryStorage: Storage = {
 
   async getGroupById(id) {
     return groups.get(id) ?? null;
+  },
+
+  async getGroupsByIds(ids) {
+    return ids.map((id) => groups.get(id)).filter((g): g is Group => g !== undefined);
   },
 
   async listGroups() {
