@@ -17,7 +17,6 @@ export const uploadSchema = z.object({
   id: z.uuidv7(),
   timestamp: z.iso.datetime(),
   originId: z.uuid(),
-  group: z.uuidv7(),
   course: z.uuidv7(),
   url: z.url(),
 });
@@ -26,7 +25,6 @@ export const createUploadSchema = uploadSchema.omit({
   id: true,
   timestamp: true,
   originId: true,
-  group: true,
 });
 
 export type Upload = z.infer<typeof uploadSchema>;
@@ -109,5 +107,5 @@ export type PartialUser = z.infer<typeof partialUserSchema>;
 // URL param things
 export const userIdParamSchema = z.object({ userId: userSchema.shape.id });
 export const groupIdParamSchema = z.object({ groupId: groupSchema.shape.id });
-export const courseIdParamSchema = z.object({ groupId: courseSchema.shape.id });
+export const courseIdParamSchema = z.object({ courseId: courseSchema.shape.id });
 export const userIdQuerySchema = z.object({ userId: userSchema.shape.id.optional() });

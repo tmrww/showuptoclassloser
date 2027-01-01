@@ -17,7 +17,6 @@ function mapUploadRow(row: typeof uploads.$inferSelect): Upload {
     id: row.id,
     timestamp: row.timestamp.toISOString(),
     originId: row.originId,
-    group: row.groupId,
     course: row.courseId,
     url: row.url,
   };
@@ -322,14 +321,17 @@ export const drizzleStorage: Storage = {
   },
 
   async createUpload(upload) {
-    const [membership] = await db
+    const [enrolled] = await db
       .select()
-      .from(groupMembers)
-      .where(and(eq(groupMembers.groupId, upload.group), eq(groupMembers.userId, upload.originId)));
-    if (!membership) return null;
-
-    const [course] = await db.select().from(courses).where(eq(courses.id, upload.course));
-    if (!course) return null;
+      .from(groupMemberCourses)
+      .where(
+        and(
+          eq(groupMemberCourses.userId, upload.originId),
+          eq(groupMemberCourses.courseId, upload.course),
+        ),
+      )
+      .limit(1);
+    if (!enrolled) return null;
 
     const [inserted] = await db
       .insert(uploads)
@@ -337,7 +339,6 @@ export const drizzleStorage: Storage = {
         id: upload.id,
         timestamp: new Date(upload.timestamp),
         originId: upload.originId,
-        groupId: upload.group,
         courseId: upload.course,
         url: upload.url,
       })
@@ -352,23 +353,43 @@ export const drizzleStorage: Storage = {
   },
 
   async listUploadsByGroup(groupId) {
-    const rows = await db.select().from(uploads).where(eq(uploads.groupId, groupId));
-    return rows.map(mapUploadRow);
+    const rows = await db
+      .select({ upload: uploads })
+      .from(uploads)
+      .innerJoin(
+        groupMemberCourses,
+        and(
+          eq(groupMemberCourses.groupId, groupId),
+          eq(groupMemberCourses.userId, uploads.originId),
+          eq(groupMemberCourses.courseId, uploads.courseId),
+        ),
+      );
+    return rows.map((r) => mapUploadRow(r.upload));
   },
 
   async listUploadsByUser(userId, groupId) {
-    const condition = groupId
-      ? and(eq(uploads.originId, userId), eq(uploads.groupId, groupId))
-      : eq(uploads.originId, userId);
-    const rows = await db.select().from(uploads).where(condition);
-    return rows.map(mapUploadRow);
+    if (!groupId) {
+      const rows = await db.select().from(uploads).where(eq(uploads.originId, userId));
+      return rows.map(mapUploadRow);
+    }
+
+    const rows = await db
+      .select({ upload: uploads })
+      .from(uploads)
+      .innerJoin(
+        groupMemberCourses,
+        and(
+          eq(groupMemberCourses.groupId, groupId),
+          eq(groupMemberCourses.userId, uploads.originId),
+          eq(groupMemberCourses.courseId, uploads.courseId),
+        ),
+      )
+      .where(eq(uploads.originId, userId));
+    return rows.map((r) => mapUploadRow(r.upload));
   },
 
-  async listUploadsByCourse(groupId, courseId) {
-    const rows = await db
-      .select()
-      .from(uploads)
-      .where(and(eq(uploads.groupId, groupId), eq(uploads.courseId, courseId)));
+  async listUploadsByCourse(courseId) {
+    const rows = await db.select().from(uploads).where(eq(uploads.courseId, courseId));
     return rows.map(mapUploadRow);
   },
 };

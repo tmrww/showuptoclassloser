@@ -174,9 +174,17 @@ const routes = app
     },
   )
   .get(
-    '/groups/:groupId/courses/:classId',
-    zValidator('param', groupIdParamSchema),
+    '/groups/:groupId/courses/:courseId',
     zValidator('param', courseIdParamSchema),
+    async (c) => {
+      const { courseId } = c.req.valid('param');
+      const [course, courseUploads] = await Promise.all([
+        storage.getCourseById(courseId),
+        storage.listUploadsByCourse(courseId),
+      ]);
+      if (!course) return c.json({ error: 'Course not found.' }, 404);
+      return c.json({ ...course, uploads: courseUploads }, 200);
+    },
   )
   // uploads (group side)
   .get(
@@ -198,12 +206,10 @@ const routes = app
     zValidator('json', createUploadSchema),
     async (c) => {
       const body = c.req.valid('json');
-      const { groupId } = c.req.valid('param');
       const newUpload: Upload = {
         id: v7(),
         timestamp: new Date().toISOString(),
         originId: c.get('user').id,
-        group: groupId,
         ...body,
       };
       const uploaded = await storage.createUpload(newUpload);

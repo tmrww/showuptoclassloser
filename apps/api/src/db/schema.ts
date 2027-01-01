@@ -83,9 +83,6 @@ export const uploads = pgTable('uploads', {
   originId: uuid('origin_id')
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
-  groupId: uuid('group_id')
-    .notNull()
-    .references(() => groups.id, { onDelete: 'cascade' }),
   courseId: uuid('course_id')
     .notNull()
     .references(() => courses.id, { onDelete: 'cascade' }),

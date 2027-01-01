@@ -29,7 +29,7 @@ export interface Storage {
   listUploads(): Promise<Upload[]>;
   listUploadsByGroup(groupId: string): Promise<Upload[]>;
   listUploadsByUser(userId: string, groupId?: string): Promise<Upload[]>;
-  listUploadsByCourse(groupId: string, courseId: string): Promise<Upload[]>;
+  listUploadsByCourse(courseId: string): Promise<Upload[]>;
 }
 
 const users = new Map<string, User>();
@@ -184,12 +184,12 @@ export const memoryStorage: Storage = {
   },
 
   async createUpload(upload) {
-    const group = groups.get(upload.group);
-    if (!group) return null;
     if (!users.has(upload.originId) || !courses.has(upload.course)) return null;
 
-    const isMember = group.members.some((m) => m.userId === upload.originId);
-    if (!isMember) return null;
+    const enrolled = Array.from(groups.values()).some((g) =>
+      g.members.some((m) => m.userId === upload.originId && m.courses.includes(upload.course)),
+    );
+    if (!enrolled) return null;
 
     uploads.push(upload);
     return upload;
@@ -200,15 +200,25 @@ export const memoryStorage: Storage = {
   },
 
   async listUploadsByGroup(groupId) {
-    return uploads.filter((u) => u.group === groupId);
+    const group = groups.get(groupId);
+    if (!group) return [];
+    return uploads.filter((u) =>
+      group.members.some((m) => m.userId === u.originId && m.courses.includes(u.course)),
+    );
   },
 
   async listUploadsByUser(userId, groupId) {
-    return uploads.filter((u) => u.originId === userId && (!groupId || u.group === groupId));
+    if (!groupId) {
+      return uploads.filter((u) => u.originId === userId);
+    }
+    const group = groups.get(groupId);
+    const member = group?.members.find((m) => m.userId === userId);
+    if (!member) return [];
+    return uploads.filter((u) => u.originId === userId && member.courses.includes(u.course));
   },
 
-  async listUploadsByCourse(groupId, courseId) {
-    return uploads.filter((u) => u.group === groupId && u.course === courseId);
+  async listUploadsByCourse(courseId) {
+    return uploads.filter((u) => u.course === courseId);
   },
 };
 
