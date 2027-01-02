@@ -2,11 +2,13 @@ import {
   boolean,
   check,
   foreignKey,
+  index,
   integer,
   pgTable,
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
@@ -47,7 +49,13 @@ export const groupMembers = pgTable(
     isHost: boolean('is_host').notNull().default(false),
     joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.groupId, table.userId] })],
+  (table) => [
+    primaryKey({ columns: [table.groupId, table.userId] }),
+    // at most one host per group
+    uniqueIndex('group_members_one_host_idx')
+      .on(table.groupId)
+      .where(sql`${table.isHost}`),
+  ],
 );
 
 export const groupMemberCourses = pgTable(
@@ -81,14 +89,19 @@ export const invites = pgTable(
   (table) => [check('invites_remaining_uses_check', sql`${table.remainingUses} >= 0`)],
 );
 
-export const uploads = pgTable('uploads', {
-  id: uuid('id').primaryKey(),
-  timestamp: timestamp('timestamp', { withTimezone: true }).notNull().defaultNow(),
-  originId: uuid('origin_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  courseId: uuid('course_id')
-    .notNull()
-    .references(() => courses.id, { onDelete: 'cascade' }),
-  url: text('url').notNull(),
-});
+export const uploads = pgTable(
+  'uploads',
+  {
+    id: uuid('id').primaryKey(),
+    timestamp: timestamp('timestamp', { withTimezone: true }).notNull().defaultNow(),
+    originId: uuid('origin_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    courseId: uuid('course_id')
+      .notNull()
+      .references(() => courses.id, { onDelete: 'cascade' }),
+    url: text('url').notNull(),
+  },
+  // feed query joins on (origin_id, course_id) and pages by id desc
+  (table) => [index('uploads_origin_course_id_idx').on(table.originId, table.courseId, table.id)],
+);

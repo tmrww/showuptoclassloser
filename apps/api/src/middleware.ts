@@ -60,6 +60,19 @@ export const matchesGroup = defineMiddleware<{ Variables: { user: User } }, '/gr
   },
 );
 
+// run after matchesGroup; loads the group and rejects non-hosts
+export const requireHost = defineMiddleware<
+  { Variables: { user: User; group: Group } },
+  '/groups/:groupId/*'
+>(async (c, next) => {
+  const group = await storage.getGroupById(c.req.param('groupId'));
+  if (!group) return c.json({ error: 'Group not found.' }, 404);
+  if (group.hostId !== c.get('user').id)
+    return c.json({ error: 'Only the group host can do this.' }, 403);
+  c.set('group', group);
+  await next();
+});
+
 export const matchesCourse = defineMiddleware<
   { Variables: { user: User; course: Course } },
   '/courses/:courseId/*'

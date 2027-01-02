@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 import type { Group, Upload, User } from '@app/shared';
 import { db } from './db/index.js';
 import {
@@ -45,7 +45,9 @@ async function hydrateGroups(groupRows: (typeof groups.$inferSelect)[]): Promise
   }
 
   const membersByGroup = new Map<string, Group['members']>();
+  const hostByGroup = new Map<string, string>();
   for (const m of memberRows) {
+    if (m.isHost) hostByGroup.set(m.groupId, m.userId);
     const list = membersByGroup.get(m.groupId) ?? [];
     list.push({
       userId: m.userId,
@@ -66,6 +68,7 @@ async function hydrateGroups(groupRows: (typeof groups.$inferSelect)[]): Promise
     id: g.id,
     name: g.name,
     avatarUrl: g.avatarUrl,
+    hostId: hostByGroup.get(g.id) ?? '',
     members: membersByGroup.get(g.id) ?? [],
     invites: invitesByGroup.get(g.id) ?? [],
   }));
@@ -190,11 +193,22 @@ export const drizzleStorage: Storage = {
   },
 
   async deleteCourse(courseId, userId) {
-    const deleted = await db
-      .delete(courses)
-      .where(and(eq(courses.id, courseId), eq(courses.userId, userId)))
-      .returning({ id: courses.id });
-    return deleted.length > 0;
+    // explicit deletes so this doesn't depend on FK cascades being set up in Supabase
+    return db.transaction(async (tx) => {
+      const [owned] = await tx
+        .select({ id: courses.id })
+        .from(courses)
+        .where(and(eq(courses.id, courseId), eq(courses.userId, userId)));
+      if (!owned) return null;
+
+      const deletedUploads = await tx
+        .delete(uploads)
+        .where(eq(uploads.courseId, courseId))
+        .returning({ url: uploads.url });
+      await tx.delete(groupMemberCourses).where(eq(groupMemberCourses.courseId, courseId));
+      await tx.delete(courses).where(eq(courses.id, courseId));
+      return deletedUploads.map((u) => u.url);
+    });
   },
 
   async getCourseById(id) {
@@ -270,10 +284,10 @@ export const drizzleStorage: Storage = {
 
       if (group.members.length > 0) {
         await tx.insert(groupMembers).values(
-          group.members.map((m, idx) => ({
+          group.members.map((m) => ({
             groupId: group.id,
             userId: m.userId,
-            isHost: idx === 0,
+            isHost: m.userId === group.hostId,
           })),
         );
 
@@ -301,6 +315,28 @@ export const drizzleStorage: Storage = {
     return updateGroupFields(id, { avatarUrl });
   },
 
+  async transferHost(groupId, newHostId) {
+    const ok = await db.transaction(async (tx) => {
+      const [target] = await tx
+        .select({ userId: groupMembers.userId })
+        .from(groupMembers)
+        .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, newHostId)));
+      if (!target) return false;
+
+      // clear first so the one-host unique index never sees two hosts
+      await tx
+        .update(groupMembers)
+        .set({ isHost: false })
+        .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.isHost, true)));
+      await tx
+        .update(groupMembers)
+        .set({ isHost: true })
+        .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, newHostId)));
+      return true;
+    });
+    return ok ? drizzleStorage.getGroupById(groupId) : null;
+  },
+
   async getGroupById(id) {
     const [group] = await db.select().from(groups).where(eq(groups.id, id));
     if (!group) return null;
@@ -312,6 +348,22 @@ export const drizzleStorage: Storage = {
     if (ids.length === 0) return [];
     const groupRows = await db.select().from(groups).where(inArray(groups.id, ids));
     return hydrateGroups(groupRows);
+  },
+
+  async listGroupMembers(groupId) {
+    const rows = await db
+      .select({
+        userId: groupMembers.userId,
+        displayName: users.displayName,
+        avatarUrl: users.avatarUrl,
+        isHost: groupMembers.isHost,
+        joinedAt: groupMembers.joinedAt,
+      })
+      .from(groupMembers)
+      .innerJoin(users, eq(users.id, groupMembers.userId))
+      .where(eq(groupMembers.groupId, groupId))
+      .orderBy(desc(groupMembers.isHost), asc(groupMembers.joinedAt));
+    return rows.map((r) => ({ ...r, joinedAt: r.joinedAt.toISOString() }));
   },
 
   async listGroups() {
@@ -338,6 +390,35 @@ export const drizzleStorage: Storage = {
     });
 
     return drizzleStorage.getGroupById(groupId);
+  },
+
+  async removeMember(groupId, userId) {
+    // isHost = false guard: the host can never be removed this way (group_member_courses cascades)
+    const removed = await db
+      .delete(groupMembers)
+      .where(
+        and(
+          eq(groupMembers.groupId, groupId),
+          eq(groupMembers.userId, userId),
+          eq(groupMembers.isHost, false),
+        ),
+      )
+      .returning({ userId: groupMembers.userId });
+    return removed.length > 0;
+  },
+
+  async deleteGroup(groupId) {
+    // explicit deletes so this doesn't depend on FK cascades being set up in Supabase
+    return db.transaction(async (tx) => {
+      await tx.delete(groupMemberCourses).where(eq(groupMemberCourses.groupId, groupId));
+      await tx.delete(groupMembers).where(eq(groupMembers.groupId, groupId));
+      await tx.delete(invites).where(eq(invites.groupId, groupId));
+      const deleted = await tx
+        .delete(groups)
+        .where(eq(groups.id, groupId))
+        .returning({ id: groups.id });
+      return deleted.length > 0;
+    });
   },
 
   async createInvite(invite) {
@@ -413,7 +494,7 @@ export const drizzleStorage: Storage = {
     return rows.map(mapUploadRow);
   },
 
-  async listUploadsByGroup(groupId) {
+  async listUploadsByGroup(groupId, { userId, before, limit }) {
     const rows = await db
       .select({ upload: uploads })
       .from(uploads)
@@ -424,8 +505,21 @@ export const drizzleStorage: Storage = {
           eq(groupMemberCourses.userId, uploads.originId),
           eq(groupMemberCourses.courseId, uploads.courseId),
         ),
-      );
-    return rows.map((r) => mapUploadRow(r.upload));
+      )
+      .where(
+        and(
+          userId ? eq(uploads.originId, userId) : undefined,
+          before ? lt(uploads.id, before) : undefined,
+        ),
+      )
+      .orderBy(desc(uploads.id))
+      .limit(limit + 1); // one extra row tells us whether another page exists
+
+    const page = rows.slice(0, limit).map((r) => mapUploadRow(r.upload));
+    return {
+      uploads: page,
+      nextCursor: rows.length > limit ? page[page.length - 1].id : null,
+    };
   },
 
   async listUploadsByUser(userId, groupId) {

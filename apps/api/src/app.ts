@@ -9,14 +9,15 @@ import {
   createCourseSchema,
   createGroupSchema,
   createInviteSchema,
-  createUploadSchema,
   createUserSchema,
   groupCourseParamSchema,
+  groupFeedQuerySchema,
   groupIdParamSchema,
   INVITE_CODE_LENGTH,
   inviteSchema,
   courseIdParamSchema,
   setMemberCoursesSchema,
+  transferHostSchema,
   updateCourseSchema,
   userIdParamSchema,
   userSchema,
@@ -26,6 +27,7 @@ import {
   type PartialGroup,
   type PartialUser,
   type Upload,
+  UPLOAD_MAX_BYTES,
   userIdQuerySchema,
 } from '@app/shared';
 import { storage } from './storage.js';
@@ -35,11 +37,11 @@ import {
   authenticate,
   matchesCourse,
   matchesGroup,
+  requireHost,
   validateFileUpload,
   validateInviteCode,
 } from './middleware.js';
 import { nanoid } from 'nanoid';
-import { bodyLimit } from 'hono/body-limit';
 
 const app = new Hono();
 
@@ -95,14 +97,25 @@ const users = new Hono()
   )
   .patch('/users/me/avatar', await validateFileUpload(1024 * 1024), async (c) => {
     const file = (await c.req.parseBody()).file as File;
+    const user = c.get('user');
+    let url: string;
     try {
-      const url = await supabase.uploadPublicFile('user-avatars', c.get('user').id, file);
-      const done = await storage.updateUserAvatar(c.get('user').id, url);
-      if (!done) throw new Error();
-      return c.body(null, 204);
+      // unique path per upload: avoids upsert conflicts and stale CDN caches
+      url = await supabase.uploadPublicFile(
+        supabase.BUCKETS.userAvatars,
+        `${user.id}/${v7()}.webp`,
+        file,
+      );
     } catch {
       return c.json({ error: 'Upload failed' }, 500);
     }
+    const done = await storage.updateUserAvatar(user.id, url);
+    if (!done) {
+      await supabase.deletePublicUrls(supabase.BUCKETS.userAvatars, [url]);
+      return c.json({ error: 'Failed to update avatar' }, 500);
+    }
+    await supabase.deletePublicUrls(supabase.BUCKETS.userAvatars, [user.avatarUrl]);
+    return c.body(null, 204);
   })
   // users - lookup
   .get('/users/:userId', zValidator('param', userIdParamSchema), async (c) => {
@@ -145,28 +158,47 @@ const courses = new Hono()
   .patch('/courses/:courseId', zValidator('json', updateCourseSchema), async (c) => {
     const course = c.get('course');
     const updated = await storage.updateCourse(course.id, c.get('user').id, c.req.valid('json'));
+    if (!updated) return c.json({ error: 'Failed to update course' }, 500);
     return c.body(null, 204);
   })
   .delete('/courses/:courseId', async (c) => {
     const course = c.get('course');
-    const deleted = await storage.deleteCourse(course.id, c.get('user').id);
-    if (!deleted) return c.json('Failed to delete course', 500);
+    const deletedUploadUrls = await storage.deleteCourse(course.id, c.get('user').id);
+    if (!deletedUploadUrls) return c.json({ error: 'Failed to delete course' }, 500);
+    await supabase.deletePublicUrls(supabase.BUCKETS.uploads, deletedUploadUrls);
     return c.body(null, 204);
   })
   .get('/courses/:courseId/uploads', async (c) => {
     const course = c.get('course');
     return c.json(await storage.listUploadsByCourse(course.id), 200);
   })
-  .post('/courses/:courseId/uploads', zValidator('json', createUploadSchema), async (c) => {
+  .post('/courses/:courseId/uploads', await validateFileUpload(UPLOAD_MAX_BYTES), async (c) => {
     const course = c.get('course');
+    const userId = c.get('user').id;
+    const file = (await c.req.parseBody()).file as File;
+    const id = v7();
+    let url: string;
+    try {
+      url = await supabase.uploadPublicFile(
+        supabase.BUCKETS.uploads,
+        `${userId}/${course.id}/${id}.webp`,
+        file,
+      );
+    } catch {
+      return c.json({ error: 'Upload failed' }, 500);
+    }
     const newUpload: Upload = {
-      id: v7(),
+      id,
       timestamp: new Date().toISOString(),
-      originId: c.get('user').id,
+      originId: userId,
       course: course.id,
-      ...c.req.valid('json'),
+      url,
     };
     const uploaded = await storage.createUpload(newUpload);
+    if (!uploaded) {
+      await supabase.deletePublicUrls(supabase.BUCKETS.uploads, [url]);
+      return c.json({ error: 'Failed to save upload' }, 500);
+    }
     return c.json(uploaded, 201);
   });
 const groups = new Hono()
@@ -186,6 +218,7 @@ const groups = new Hono()
     const user = c.get('user');
     const newGroup: Group = {
       id: v7(),
+      hostId: user.id,
       members: [
         {
           userId: user.id,
@@ -197,26 +230,62 @@ const groups = new Hono()
     };
     return c.json(await storage.createGroup(newGroup), 201);
   })
+  // group-scoped routes (authenticated AND group membership required)
+  .use('/groups/:groupId/*', matchesGroup)
   .get('/groups/:groupId', zValidator('param', groupIdParamSchema), async (c) => {
     const group = await storage.getGroupById(c.req.valid('param').groupId);
     if (!group) return c.json({ error: 'Group not found.' }, 404);
     return c.json(group, 200); // add functionality for public/private groups later
   })
-  // group-scoped routes (authenticated AND group membership required)
-  .use('/groups/:groupId/*', matchesGroup)
-  .patch('/groups/:groupId/avatar', await validateFileUpload(1024 * 1024), async (c) => {
-    const file = (await c.req.parseBody()).file as File;
-    try {
-      const url = await supabase.uploadPublicFile('group-avatars', c.req.param('groupId'), file);
-      const done = await storage.updateGroupAvatar(c.req.param('groupId'), url);
-      if (!done) throw new Error();
-      return c.body(null, 204);
-    } catch {
-      return c.json({ error: 'Upload failed' }, 500);
-    }
+  .delete('/groups/:groupId', requireHost, async (c) => {
+    const group = c.get('group');
+    const deleted = await storage.deleteGroup(group.id);
+    if (!deleted) return c.json({ error: 'Failed to delete group' }, 500);
+    await supabase.deletePublicUrls(supabase.BUCKETS.groupAvatars, [group.avatarUrl]);
+    return c.body(null, 204);
+  })
+  .get('/groups/:groupId/members', zValidator('param', groupIdParamSchema), async (c) => {
+    return c.json(await storage.listGroupMembers(c.req.valid('param').groupId), 200);
+  })
+  .delete('/groups/:groupId/members/me', async (c) => {
+    const groupId = c.req.param('groupId');
+    const group = await storage.getGroupById(groupId);
+    if (!group) return c.json({ error: 'Group not found.' }, 404);
+    if (group.hostId === c.get('user').id)
+      return c.json({ error: 'Host cannot leave. Transfer host or delete the group.' }, 403);
+    const left = await storage.removeMember(groupId, c.get('user').id);
+    if (!left) return c.json({ error: 'Failed to leave group' }, 500);
+    return c.body(null, 204);
   })
   .patch(
+    '/groups/:groupId/avatar',
+    requireHost,
+    await validateFileUpload(1024 * 1024),
+    async (c) => {
+      const file = (await c.req.parseBody()).file as File;
+      const group = c.get('group');
+      let url: string;
+      try {
+        url = await supabase.uploadPublicFile(
+          supabase.BUCKETS.groupAvatars,
+          `${group.id}/${v7()}.webp`,
+          file,
+        );
+      } catch {
+        return c.json({ error: 'Upload failed' }, 500);
+      }
+      const done = await storage.updateGroupAvatar(group.id, url);
+      if (!done) {
+        await supabase.deletePublicUrls(supabase.BUCKETS.groupAvatars, [url]);
+        return c.json({ error: 'Failed to update avatar' }, 500);
+      }
+      await supabase.deletePublicUrls(supabase.BUCKETS.groupAvatars, [group.avatarUrl]);
+      return c.body(null, 204);
+    },
+  )
+  .patch(
     '/groups/:groupId/name',
+    requireHost,
     zValidator('json', createGroupSchema.pick({ name: true })),
     async (c) => {
       const updated = await storage.updateGroupName(
@@ -227,6 +296,16 @@ const groups = new Hono()
       return c.body(null, 204);
     },
   )
+  .put('/groups/:groupId/host', requireHost, zValidator('json', transferHostSchema), async (c) => {
+    const updated = await storage.transferHost(c.req.param('groupId'), c.req.valid('json').userId);
+    if (!updated) return c.json({ error: 'User is not a member of this group.' }, 400);
+    return c.json(updated, 200);
+  })
+  .put('/groups/:groupId/host', requireHost, zValidator('json', transferHostSchema), async (c) => {
+    const updated = await storage.transferHost(c.req.param('groupId'), c.req.valid('json').userId);
+    if (!updated) return c.json({ error: 'User is not a member of this group.' }, 400);
+    return c.json(updated, 200);
+  })
   // courses (group side)
   .get(
     '/groups/:groupId/courses',
@@ -276,20 +355,17 @@ const groups = new Hono()
   .get(
     '/groups/:groupId/uploads',
     zValidator('param', groupIdParamSchema),
-    zValidator('query', userIdQuerySchema),
+    zValidator('query', groupFeedQuerySchema),
     async (c) => {
       const { groupId } = c.req.valid('param');
-      const { userId } = c.req.valid('query');
-      if (userId) {
-        return c.json(await storage.listUploadsByUser(userId, groupId), 200);
-      }
-      return c.json(await storage.listUploadsByGroup(groupId), 200);
+      return c.json(await storage.listUploadsByGroup(groupId, c.req.valid('query')), 200);
     },
   )
   // invites (group side)
   .get('/groups/:groupId/invites', zValidator('param', groupIdParamSchema), async (c) => {
     return c.json((await storage.getGroupById(c.req.valid('param').groupId))!.invites, 200);
   })
+  //all members can make invites
   .post(
     '/groups/:groupId/invites',
     zValidator('param', groupIdParamSchema),

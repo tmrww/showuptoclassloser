@@ -29,12 +29,8 @@ export const uploadSchema = z.object({
   url: z.url(),
 });
 
-export const createUploadSchema = uploadSchema.omit({
-  id: true,
-  timestamp: true,
-  originId: true,
-  course: true,
-});
+// check-in photos are sent as multipart form data (fileUploadSchema); the server fills in every field
+export const UPLOAD_MAX_BYTES = 3 * 1024 * 1024;
 
 export type Upload = z.infer<typeof uploadSchema>;
 
@@ -55,9 +51,9 @@ export const groupSchema = z.object({
   id: z.uuidv7(),
   name: z.string().min(1).max(32),
   avatarUrl: z.url().nullable(),
+  hostId: z.uuid(),
   members: z.array(
     z.object({
-      // index 0 should always be host
       userId: z.uuid(),
       courses: z.array(z.uuidv7()),
     }),
@@ -76,12 +72,26 @@ export const partialGroupSchema = groupSchema
 
 export const createGroupSchema = groupSchema.omit({
   id: true,
+  hostId: true,
   members: true,
   invites: true,
 });
 
+export const transferHostSchema = z.object({ userId: z.uuid() });
+
 export type PartialGroup = z.infer<typeof partialGroupSchema>;
 export type Group = z.infer<typeof groupSchema>;
+
+// GET /groups/:groupId/members - public profile info for rendering feeds/leaderboards
+export const groupMemberProfileSchema = z.object({
+  userId: z.uuid(),
+  displayName: z.string().min(1).max(16),
+  avatarUrl: z.url().nullable(),
+  isHost: z.boolean(),
+  joinedAt: z.iso.datetime(),
+});
+
+export type GroupMemberProfile = z.infer<typeof groupMemberProfileSchema>;
 
 export const userSchema = z.object({
   id: z.uuid(),
@@ -126,3 +136,14 @@ export const groupCourseParamSchema = z.object({
   courseId: courseSchema.shape.id,
 });
 export const userIdQuerySchema = z.object({ userId: userSchema.shape.id.optional() });
+
+// group feed: newest first, cursor = id of the last upload on the previous page (uuidv7 sorts by time)
+export const FEED_PAGE_MAX = 50;
+export const groupFeedQuerySchema = z.object({
+  userId: userSchema.shape.id.optional(),
+  before: uploadSchema.shape.id.optional(),
+  limit: z.coerce.number().int().min(1).max(FEED_PAGE_MAX).default(20),
+});
+
+export type GroupFeedQuery = z.infer<typeof groupFeedQuerySchema>;
+export type FeedPage = { uploads: Upload[]; nextCursor: string | null };

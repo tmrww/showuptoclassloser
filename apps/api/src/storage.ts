@@ -1,5 +1,15 @@
-import type { Course, Group, Invite, Upload, User } from '@app/shared';
+import type {
+  Course,
+  FeedPage,
+  Group,
+  GroupMemberProfile,
+  Invite,
+  Upload,
+  User,
+} from '@app/shared';
 import { drizzleStorage } from './drizzleStorage.js';
+
+export type GroupFeedOptions = { userId?: string; before?: string; limit: number };
 
 export interface Storage {
   createUser(user: User): Promise<User>;
@@ -11,7 +21,8 @@ export interface Storage {
 
   createCourse(course: Course): Promise<Course>;
   updateCourse(courseId: string, userId: string, data: { name: string }): Promise<Course | null>;
-  deleteCourse(courseId: string, userId: string): Promise<boolean>;
+  // returns the deleted uploads' URLs (for bucket cleanup), or null if not found / not owned
+  deleteCourse(courseId: string, userId: string): Promise<string[] | null>;
   getCourseById(id: string): Promise<Course | null>;
   listCourses(): Promise<Course[]>;
   listCoursesByOwner(userId: string): Promise<Course[]>;
@@ -22,10 +33,14 @@ export interface Storage {
   createGroup(group: Group): Promise<Group>;
   updateGroupName(id: string, name: string): Promise<Group | null>;
   updateGroupAvatar(id: string, avatarUrl: string | null): Promise<Group | null>;
+  transferHost(groupId: string, newHostId: string): Promise<Group | null>;
   getGroupById(id: string): Promise<Group | null>;
   getGroupsByIds(ids: string[]): Promise<Group[]>;
+  listGroupMembers(groupId: string): Promise<GroupMemberProfile[]>;
   listGroups(): Promise<Group[]>;
   addMemberToGroup(groupId: string, userId: string, courseIds?: string[]): Promise<Group | null>;
+  removeMember(groupId: string, userId: string): Promise<boolean>;
+  deleteGroup(groupId: string): Promise<boolean>;
 
   createInvite(invite: Invite): Promise<Invite | null>;
   getInviteByCode(code: string): Promise<Invite | null>;
@@ -33,7 +48,7 @@ export interface Storage {
 
   createUpload(upload: Omit<Upload, 'timestamp'>): Promise<Upload | null>;
   listUploads(): Promise<Upload[]>;
-  listUploadsByGroup(groupId: string): Promise<Upload[]>;
+  listUploadsByGroup(groupId: string, options: GroupFeedOptions): Promise<FeedPage>;
   listUploadsByUser(userId: string, groupId?: string): Promise<Upload[]>;
   listUploadsByCourse(courseId: string): Promise<Upload[]>;
 }
@@ -43,6 +58,8 @@ const courses = new Map<string, Course>();
 const groups = new Map<string, Group>();
 const invites = new Map<string, Invite>();
 const uploads: Upload[] = [];
+// memory-only: drizzle gets this from group_members.joined_at
+const memberJoinedAt = new Map<string, string>(); // key: `${groupId}:${userId}`
 
 export const memoryStorage: Storage = {
   async createUser(user) {
@@ -94,17 +111,18 @@ export const memoryStorage: Storage = {
 
   async deleteCourse(courseId, userId) {
     const course = courses.get(courseId);
-    if (!course || course.userId !== userId) return false;
+    if (!course || course.userId !== userId) return null;
     courses.delete(courseId);
     for (const group of groups.values()) {
       for (const member of group.members) {
         member.courses = member.courses.filter((id) => id !== courseId);
       }
     }
+    const urls: string[] = [];
     for (let i = uploads.length - 1; i >= 0; i--) {
-      if (uploads[i].course === courseId) uploads.splice(i, 1);
+      if (uploads[i].course === courseId) urls.push(uploads.splice(i, 1)[0].url);
     }
-    return true;
+    return urls;
   },
 
   async getCourseById(id) {
@@ -163,6 +181,7 @@ export const memoryStorage: Storage = {
     groups.set(group.id, group);
 
     for (const member of group.members) {
+      memberJoinedAt.set(`${group.id}:${member.userId}`, new Date().toISOString());
       const user = users.get(member.userId);
       if (user && !user.groups.includes(group.id)) {
         user.groups.push(group.id);
@@ -186,12 +205,38 @@ export const memoryStorage: Storage = {
     return group;
   },
 
+  async transferHost(groupId, newHostId) {
+    const group = groups.get(groupId);
+    if (!group?.members.some((m) => m.userId === newHostId)) return null;
+    group.hostId = newHostId;
+    return group;
+  },
+
   async getGroupById(id) {
     return groups.get(id) ?? null;
   },
 
   async getGroupsByIds(ids) {
     return ids.map((id) => groups.get(id)).filter((g): g is Group => g !== undefined);
+  },
+
+  async listGroupMembers(groupId) {
+    const group = groups.get(groupId);
+    if (!group) return [];
+    return group.members
+      .map((m): GroupMemberProfile | null => {
+        const user = users.get(m.userId);
+        if (!user) return null;
+        return {
+          userId: user.id,
+          displayName: user.displayName,
+          avatarUrl: user.avatarUrl,
+          isHost: group.hostId === user.id,
+          joinedAt: memberJoinedAt.get(`${groupId}:${user.id}`) ?? user.joinedAt,
+        };
+      })
+      .filter((m): m is GroupMemberProfile => m !== null)
+      .sort((a, b) => Number(b.isHost) - Number(a.isHost) || a.joinedAt.localeCompare(b.joinedAt));
   },
 
   async listGroups() {
@@ -205,6 +250,7 @@ export const memoryStorage: Storage = {
     const alreadyMember = group.members.some((m) => m.userId === userId);
     if (!alreadyMember) {
       group.members.push({ userId: userId, courses: courseIds });
+      memberJoinedAt.set(`${groupId}:${userId}`, new Date().toISOString());
     }
 
     const user = users.get(userId);
@@ -213,6 +259,29 @@ export const memoryStorage: Storage = {
     }
 
     return group;
+  },
+
+  async removeMember(groupId, userId) {
+    const group = groups.get(groupId);
+    if (!group || group.hostId === userId) return false;
+    const before = group.members.length;
+    group.members = group.members.filter((m) => m.userId !== userId);
+    if (group.members.length === before) return false;
+    const user = users.get(userId);
+    if (user) user.groups = user.groups.filter((id) => id !== groupId);
+    return true;
+  },
+
+  async deleteGroup(groupId) {
+    const group = groups.get(groupId);
+    if (!group) return false;
+    for (const m of group.members) {
+      const user = users.get(m.userId);
+      if (user) user.groups = user.groups.filter((id) => id !== groupId);
+    }
+    for (const code of group.invites) invites.delete(code);
+    groups.delete(groupId);
+    return true;
   },
 
   async createInvite(invite) {
@@ -253,12 +322,22 @@ export const memoryStorage: Storage = {
     return [...uploads];
   },
 
-  async listUploadsByGroup(groupId) {
+  async listUploadsByGroup(groupId, { userId, before, limit }) {
     const group = groups.get(groupId);
-    if (!group) return [];
-    return uploads.filter((u) =>
-      group.members.some((m) => m.userId === u.originId && m.courses.includes(u.course)),
-    );
+    if (!group) return { uploads: [], nextCursor: null };
+    const matches = uploads
+      .filter(
+        (u) =>
+          (!userId || u.originId === userId) &&
+          (!before || u.id < before) &&
+          group.members.some((m) => m.userId === u.originId && m.courses.includes(u.course)),
+      )
+      .sort((a, b) => (a.id < b.id ? 1 : -1));
+    const page = matches.slice(0, limit);
+    return {
+      uploads: page,
+      nextCursor: matches.length > limit ? page[page.length - 1].id : null,
+    };
   },
 
   async listUploadsByUser(userId, groupId) {
