@@ -29,9 +29,17 @@ import {
   userIdQuerySchema,
 } from '@app/shared';
 import { storage } from './storage.js';
+import * as supabase from './supabase.js';
 
-import { authenticate, matchesCourse, matchesGroup, validateInviteCode } from './middleware.js';
+import {
+  authenticate,
+  matchesCourse,
+  matchesGroup,
+  validateFileUpload,
+  validateInviteCode,
+} from './middleware.js';
 import { nanoid } from 'nanoid';
+import { bodyLimit } from 'hono/body-limit';
 
 const app = new Hono();
 
@@ -57,12 +65,12 @@ const users = new Hono()
       return c.json(await storage.listUsers(), 200);
     },
   )
-  .get('/users/me', authenticate, async (c) => {
+  .use('/users/*', authenticate)
+  .get('/users/me', async (c) => {
     return c.json(c.get('user'), 200);
   })
   .patch(
     '/users/me',
-    authenticate,
     zValidator('json', createUserSchema.pick({ displayName: true })),
     async (c) => {
       const updated = await storage.updateUserDisplayName(
@@ -75,7 +83,6 @@ const users = new Hono()
   )
   .patch(
     '/users/me/introduction',
-    authenticate,
     zValidator('json', userSchema.pick({ introduction: true })),
     async (c) => {
       const updated = await storage.updateUserIntroduction(
@@ -86,12 +93,17 @@ const users = new Hono()
       return c.body(null, 204);
     },
   )
-  .patch(
-    '/users/me/avatar',
-    authenticate,
-    zValidator('json', userSchema.pick({ avatarUrl: true })),
-    async (c) => {},
-  )
+  .patch('/users/me/avatar', await validateFileUpload(1024 * 1024), async (c) => {
+    const file = (await c.req.parseBody()).file as File;
+    try {
+      const url = await supabase.uploadPublicFile('user-avatars', c.get('user').id, file);
+      const done = await storage.updateUserAvatar(c.get('user').id, url);
+      if (!done) throw new Error();
+      return c.body(null, 204);
+    } catch {
+      return c.json({ error: 'Upload failed' }, 500);
+    }
+  })
   // users - lookup
   .get('/users/:userId', zValidator('param', userIdParamSchema), async (c) => {
     const user = await storage.getUserById(c.req.valid('param').userId);
@@ -133,11 +145,12 @@ const courses = new Hono()
   .patch('/courses/:courseId', zValidator('json', updateCourseSchema), async (c) => {
     const course = c.get('course');
     const updated = await storage.updateCourse(course.id, c.get('user').id, c.req.valid('json'));
-    return c.json(updated, 200);
+    return c.body(null, 204);
   })
   .delete('/courses/:courseId', async (c) => {
     const course = c.get('course');
     const deleted = await storage.deleteCourse(course.id, c.get('user').id);
+    if (!deleted) return c.json('Failed to delete course', 500);
     return c.body(null, 204);
   })
   .get('/courses/:courseId/uploads', async (c) => {
@@ -191,6 +204,29 @@ const groups = new Hono()
   })
   // group-scoped routes (authenticated AND group membership required)
   .use('/groups/:groupId/*', matchesGroup)
+  .patch('/groups/:groupId/avatar', await validateFileUpload(1024 * 1024), async (c) => {
+    const file = (await c.req.parseBody()).file as File;
+    try {
+      const url = await supabase.uploadPublicFile('group-avatars', c.req.param('groupId'), file);
+      const done = await storage.updateGroupAvatar(c.req.param('groupId'), url);
+      if (!done) throw new Error();
+      return c.body(null, 204);
+    } catch {
+      return c.json({ error: 'Upload failed' }, 500);
+    }
+  })
+  .patch(
+    '/groups/:groupId/name',
+    zValidator('json', createGroupSchema.pick({ name: true })),
+    async (c) => {
+      const updated = await storage.updateGroupName(
+        c.req.param('groupId'),
+        c.req.valid('json').name,
+      );
+      if (!updated) return c.json({ error: 'Failed to update group name' }, 500);
+      return c.body(null, 204);
+    },
+  )
   // courses (group side)
   .get(
     '/groups/:groupId/courses',

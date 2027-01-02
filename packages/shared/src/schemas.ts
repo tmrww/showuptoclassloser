@@ -54,6 +54,7 @@ export type Invite = z.infer<typeof inviteSchema>;
 export const groupSchema = z.object({
   id: z.uuidv7(),
   name: z.string().min(1).max(32),
+  avatarUrl: z.url().nullable(),
   members: z.array(
     z.object({
       // index 0 should always be host
@@ -98,7 +99,6 @@ export const createUserSchema = userSchema
   })
   .extend({
     introduction: z.string().max(167).optional(),
-    avatarUrl: z.url().nullable().optional(),
   });
 
 export const partialUserSchema = userSchema
@@ -112,6 +112,10 @@ export const partialUserSchema = userSchema
 
 export type User = z.infer<typeof userSchema>;
 export type PartialUser = z.infer<typeof partialUserSchema>;
+
+export const fileUploadSchema = z.object({
+  file: z.file().mime('image/webp'), // no max since checked by bodyLimit
+});
 
 // URL param things
 export const userIdParamSchema = z.object({ userId: userSchema.shape.id });

@@ -2,7 +2,10 @@ import { defineMiddleware } from 'hono/handler';
 
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { storage } from './storage.js';
-import type { Course, Group, User } from '@app/shared';
+import { fileUploadSchema, type Course, type Group, type User } from '@app/shared';
+import { every } from 'hono/combine';
+import { bodyLimit } from 'hono/body-limit';
+import { zValidator } from '@hono/zod-validator';
 
 // auth
 const JWKS = createRemoteJWKSet(
@@ -81,3 +84,7 @@ export const validateInviteCode = defineMiddleware<
   c.set('group', group);
   await next();
 });
+
+export const validateFileUpload = async (maxSize: number) => {
+  return every(bodyLimit({ maxSize }), zValidator('form', fileUploadSchema));
+};

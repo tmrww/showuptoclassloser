@@ -65,6 +65,7 @@ async function hydrateGroups(groupRows: (typeof groups.$inferSelect)[]): Promise
   return groupRows.map((g) => ({
     id: g.id,
     name: g.name,
+    avatarUrl: g.avatarUrl,
     members: membersByGroup.get(g.id) ?? [],
     invites: invitesByGroup.get(g.id) ?? [],
   }));
@@ -93,6 +94,16 @@ async function updateUserFields(
     onboarded: updated.onboarded,
     joinedAt: updated.joinedAt.toISOString(),
   };
+}
+
+async function updateGroupFields(
+  id: string,
+  patch: Partial<Pick<typeof groups.$inferInsert, 'name' | 'avatarUrl'>>,
+): Promise<Group | null> {
+  const [updated] = await db.update(groups).set(patch).where(eq(groups.id, id)).returning();
+  if (!updated) return null;
+  const [hydrated] = await hydrateGroups([updated]);
+  return hydrated ?? null;
 }
 
 export const drizzleStorage: Storage = {
@@ -251,7 +262,11 @@ export const drizzleStorage: Storage = {
 
   async createGroup(group) {
     await db.transaction(async (tx) => {
-      await tx.insert(groups).values({ id: group.id, name: group.name });
+      await tx.insert(groups).values({
+        id: group.id,
+        name: group.name,
+        avatarUrl: group.avatarUrl,
+      });
 
       if (group.members.length > 0) {
         await tx.insert(groupMembers).values(
@@ -276,6 +291,14 @@ export const drizzleStorage: Storage = {
     });
 
     return group;
+  },
+
+  async updateGroupName(id, name) {
+    return updateGroupFields(id, { name });
+  },
+
+  async updateGroupAvatar(id, avatarUrl) {
+    return updateGroupFields(id, { avatarUrl });
   },
 
   async getGroupById(id) {
@@ -376,7 +399,6 @@ export const drizzleStorage: Storage = {
       .insert(uploads)
       .values({
         id: upload.id,
-        timestamp: new Date(upload.timestamp),
         originId: upload.originId,
         courseId: upload.course,
         url: upload.url,

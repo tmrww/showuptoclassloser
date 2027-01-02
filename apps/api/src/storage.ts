@@ -20,6 +20,8 @@ export interface Storage {
   setMemberCourses(groupId: string, userId: string, courseIds: string[]): Promise<Course[] | null>;
 
   createGroup(group: Group): Promise<Group>;
+  updateGroupName(id: string, name: string): Promise<Group | null>;
+  updateGroupAvatar(id: string, avatarUrl: string | null): Promise<Group | null>;
   getGroupById(id: string): Promise<Group | null>;
   getGroupsByIds(ids: string[]): Promise<Group[]>;
   listGroups(): Promise<Group[]>;
@@ -29,7 +31,7 @@ export interface Storage {
   getInviteByCode(code: string): Promise<Invite | null>;
   useInvite(code: string, userId: string): Promise<Group | null>;
 
-  createUpload(upload: Upload): Promise<Upload | null>;
+  createUpload(upload: Omit<Upload, 'timestamp'>): Promise<Upload | null>;
   listUploads(): Promise<Upload[]>;
   listUploadsByGroup(groupId: string): Promise<Upload[]>;
   listUploadsByUser(userId: string, groupId?: string): Promise<Upload[]>;
@@ -170,6 +172,20 @@ export const memoryStorage: Storage = {
     return group;
   },
 
+  async updateGroupName(id, name) {
+    const group = groups.get(id);
+    if (!group) return null;
+    group.name = name;
+    return group;
+  },
+
+  async updateGroupAvatar(id, avatarUrl) {
+    const group = groups.get(id);
+    if (!group) return null;
+    group.avatarUrl = avatarUrl;
+    return group;
+  },
+
   async getGroupById(id) {
     return groups.get(id) ?? null;
   },
@@ -228,8 +244,9 @@ export const memoryStorage: Storage = {
     const course = courses.get(upload.course);
     if (!course || course.userId !== upload.originId) return null;
 
-    uploads.push(upload);
-    return upload;
+    const timed = { ...upload, timestamp: new Date().toISOString() };
+    uploads.push(timed);
+    return timed;
   },
 
   async listUploads() {

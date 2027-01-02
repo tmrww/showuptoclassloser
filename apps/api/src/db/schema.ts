@@ -32,6 +32,7 @@ export const courses = pgTable('courses', {
 export const groups = pgTable('groups', {
   id: uuid('id').primaryKey(),
   name: varchar('name', { length: 32 }).notNull(),
+  avatarUrl: text('avatar_url'),
 });
 
 export const groupMembers = pgTable(
