@@ -6,6 +6,7 @@ import { DottedFrame } from '@/components/DottedFrame';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { CURRENT_USER_PROFILE, MOCK_USERS } from '@/data/mockData';
+import { formatJoinedAt } from '@/lib/utils';
 
 export function UserSearchPage() {
   const navigate = useNavigate();
@@ -90,7 +91,7 @@ export function UserSearchPage() {
                   <p className="truncate text-sm font-semibold text-app-ink sm:text-base">
                     {user.displayName}
                   </p>
-                  <p className="truncate text-xs text-app-muted">{user.joinedOn}</p>
+                  <p className="truncate text-xs text-app-muted">{formatJoinedAt(user.joinedAt)}</p>
                 </div>
               </div>
 

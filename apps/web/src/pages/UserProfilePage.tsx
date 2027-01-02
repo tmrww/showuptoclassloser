@@ -7,6 +7,7 @@ import { DottedFrame } from '@/components/DottedFrame';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CURRENT_USER_PROFILE, getMockGroupIdByName, getMockUserById } from '@/data/mockData';
+import { formatJoinedAt } from '@/lib/utils';
 
 interface UserProfilePageProps {
   isMe?: boolean;
@@ -115,12 +116,12 @@ export function UserProfilePage({ isMe = false }: UserProfilePageProps) {
             </div>
 
             <p className="mt-0.5 text-xs font-semibold tracking-wide text-app-muted sm:text-sm">
-              {profile.joinedOn}
+              {formatJoinedAt(profile.joinedAt)}
             </p>
 
             <div className="mt-2.5 flex items-start gap-2">
               <p className="max-w-md text-sm leading-relaxed text-app-ink/85 sm:text-base">
-                {profile.description}
+                {profile.introduction}
               </p>
               {isOwnProfile && (
                 <Button

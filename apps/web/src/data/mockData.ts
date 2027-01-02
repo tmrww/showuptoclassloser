@@ -4,9 +4,8 @@ export interface MockGroupItem extends PartialGroup {
   id: string;
 }
 
+// PartialUser is exactly what GET /users/:userId returns; groupIds is mock-only for linking
 export interface MockUserProfile extends PartialUser {
-  joinedOn: string;
-  description: string;
   groupIds: string[];
 }
 
@@ -33,8 +32,9 @@ function pickPartialGroups(ids: string[]): PartialGroup[] {
 export const CURRENT_USER_PROFILE: MockUserProfile = {
   id: '0195a000-0000-7000-8000-000000000001',
   displayName: 'DISPLAY NAME',
-  joinedOn: 'JOINED ON',
-  description: 'The quick brown fox jumps over the lazy dog.',
+  avatarUrl: null,
+  joinedAt: '2026-08-24T17:00:00.000Z',
+  introduction: 'The quick brown fox jumps over the lazy dog.',
   groupIds: MOCK_GROUPS.slice(0, 6).map((g) => g.id),
   partialGroups: pickPartialGroups(MOCK_GROUPS.slice(0, 6).map((g) => g.id)),
 };
@@ -44,8 +44,9 @@ export const MOCK_USERS: MockUserProfile[] = [
   {
     id: '0195a000-0000-7000-8000-000000000002',
     displayName: 'Alex Chen',
-    joinedOn: 'Joined Sep 2026',
-    description: 'The quick brown fox jumps over the lazy dog.',
+    avatarUrl: null,
+    joinedAt: '2026-09-02T17:00:00.000Z',
+    introduction: 'The quick brown fox jumps over the lazy dog.',
     groupIds: [
       '0195a000-0000-7000-8000-000000000101',
       '0195a000-0000-7000-8000-000000000102',
@@ -60,8 +61,9 @@ export const MOCK_USERS: MockUserProfile[] = [
   {
     id: '0195a000-0000-7000-8000-000000000003',
     displayName: 'Maya Patel',
-    joinedOn: 'Joined Sep 2026',
-    description: 'The quick brown fox jumps over the lazy dog.',
+    avatarUrl: null,
+    joinedAt: '2026-09-02T17:00:00.000Z',
+    introduction: 'The quick brown fox jumps over the lazy dog.',
     groupIds: [
       '0195a000-0000-7000-8000-000000000102',
       '0195a000-0000-7000-8000-000000000104',
@@ -78,8 +80,9 @@ export const MOCK_USERS: MockUserProfile[] = [
   {
     id: '0195a000-0000-7000-8000-000000000004',
     displayName: 'Jordan Kim',
-    joinedOn: 'Joined Oct 2026',
-    description: 'The quick brown fox jumps over the lazy dog.',
+    avatarUrl: null,
+    joinedAt: '2026-10-05T17:00:00.000Z',
+    introduction: 'The quick brown fox jumps over the lazy dog.',
     groupIds: ['0195a000-0000-7000-8000-000000000103', '0195a000-0000-7000-8000-000000000108'],
     partialGroups: pickPartialGroups([
       '0195a000-0000-7000-8000-000000000103',
@@ -89,8 +92,9 @@ export const MOCK_USERS: MockUserProfile[] = [
   {
     id: '0195a000-0000-7000-8000-000000000005',
     displayName: 'Sam Rivera',
-    joinedOn: 'Joined Oct 2026',
-    description: 'The quick brown fox jumps over the lazy dog.',
+    avatarUrl: null,
+    joinedAt: '2026-10-05T17:00:00.000Z',
+    introduction: 'The quick brown fox jumps over the lazy dog.',
     groupIds: [
       '0195a000-0000-7000-8000-000000000101',
       '0195a000-0000-7000-8000-000000000105',
